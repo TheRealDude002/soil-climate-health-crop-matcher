@@ -69,7 +69,13 @@ async function photon(q, bias, limit, layers = []) {
     params.set('location_bias_scale', '0.3');
   }
   for (const l of layers) params.append('layer', l);
-  const r = await fetch(`${ENDPOINT}?${params}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(6000) });
+  const get = () => fetch(`${ENDPOINT}?${params}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(6000) });
+  let r = await get();
+  // Photon is sometimes briefly overloaded: one retry after a short pause.
+  if (r.status === 503 || r.status === 429) {
+    await new Promise((ok) => setTimeout(ok, 700));
+    r = await get();
+  }
   if (!r.ok) throw new Error(`geocoder HTTP ${r.status}`);
   const json = await r.json();
   return (json.features || [])
@@ -105,11 +111,11 @@ function merge(lists) {
 
 const settlements = (list) => list.filter((p) => SETTLEMENT.has(p.kind)).length;
 
-export async function findPlaces(q, bias) {
+export async function findPlaces(q, bias, { spellings = true } = {}) {
   const first = await photon(q, bias, 15);
   const extra = settlements(first) < 4 ? await photon(q, bias, 10, SETTLEMENT_LAYERS) : [];
   let places = merge([first, extra]);
-  if (!places.length && q.length >= 4) {
+  if (!places.length && spellings && q.length >= 4) {
     for (const v of variants(q)) {
       places = merge([await photon(v, bias, 10)]);
       if (places.length) break;
@@ -122,6 +128,86 @@ export async function findPlaces(q, bias) {
     .sort((a, b) => a.rank - b.rank || a.i - b.i)
     .map(({ p }) => p)
     .slice(0, 8);
+}
+
+// Nigerian addresses are often given as directions: "Odumosu Street off
+// Aroyewun", "Church Road by Ojuelegba", "opposite Shoprite". Photon looks for
+// every word in one place, so these find nothing. When the whole address
+// fails, the parts are searched on their own.
+const CONNECTOR = /\s+(?:off|near|beside|opposite|behind|by|close to|after|before|beyond)\s+/i;
+const STREET_WORD = /\b(?:street|str|st|road|rd|close|avenue|ave|crescent|cres|lane|ln|way|drive|dr)\b\.?/gi;
+// "Off", "by" and "opposite" mean right next to it; 5 km allows for the
+// landmark being an area whose centre is some way from the street.
+const NEAR_KM = 5;
+
+/** Drop a leading house number: "12B, Odumosu Street" -> "Odumosu Street". */
+const withoutNumber = (q) => q.replace(/^\s*(?:no\.?\s*)?\d+[a-z]?\b\s*,?\s*/i, '').trim();
+
+function km(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+const roundBias = (p) => ({ lat: (Math.round(p.lat * 2) / 2).toFixed(1), lon: (Math.round(p.lon * 2) / 2).toFixed(1) });
+
+/** One part of an address; if it names a street that is not mapped, also try the bare name ("Aroyewun"). */
+async function findPart(text, bias) {
+  const places = await findPlaces(text, bias, { spellings: false });
+  if (places.length) return { places, used: text };
+  const bare = text.replace(STREET_WORD, ' ').replace(/\s+/g, ' ').trim();
+  if (bare.length >= 3 && bare.toLowerCase() !== text.toLowerCase()) {
+    const more = await findPlaces(bare, bias, { spellings: false });
+    if (more.length) return { places: more, used: bare };
+  }
+  return { places: [], used: text };
+}
+
+/** @returns { places, note } — note says what was shown instead, when the full address was not found. */
+export async function search(q, bias) {
+  const query = withoutNumber(q) || q;
+
+  // "X off Y": find Y, then X close to it. Done before the full search, which
+  // would fuzzy-match the direction word itself ("off" -> Offin).
+  const [street, ref] = query.split(CONNECTOR).map((s) => s?.trim());
+  if (street && ref && ref.length >= 3) {
+    const landmark = await findPart(ref, bias);
+    const anchor = landmark.places[0];
+    if (anchor) {
+      const near = (await findPart(street, roundBias(anchor))).places.filter((p) => km(p, anchor) <= NEAR_KM);
+      if (near.length) return { places: merge([near, landmark.places]).slice(0, 8), note: '' };
+      return {
+        places: landmark.places,
+        note: `"${street}" is not on the map yet. Showing "${landmark.used}" instead. Pick it, then move the pin to your farm.`,
+      };
+    }
+  }
+
+  const places = await findPlaces(query, bias);
+  if (places.length) return { places, note: '' };
+
+  // Area fallback: try the other parts on their own, the last first (addresses
+  // usually end with the area: "Odumosu Street, Mafoluku, Oshodi").
+  const parts = query.split(/\s*,\s*/).flatMap((s) => s.split(CONNECTOR)).map((s) => s.trim()).filter((s) => s.length >= 3);
+  const bare = (s) => s.replace(STREET_WORD, ' ').replace(/\s+/g, ' ').trim();
+  const tried = new Set([query.toLowerCase()]);
+  const candidates = [];
+  for (const part of [...parts].reverse()) {
+    for (const text of [part, bare(part)]) {
+      if (text.length >= 3 && !tried.has(text.toLowerCase())) {
+        tried.add(text.toLowerCase());
+        candidates.push(text);
+      }
+    }
+  }
+  // At most three more searches, to stay within Photon's fair use.
+  for (const text of candidates.slice(0, 3)) {
+    const found = await findPlaces(text, bias, { spellings: false });
+    if (found.length) {
+      return { places: found, note: `"${query}" is not on the map. Showing places called "${text}". Pick the right one, then move the pin to your farm.` };
+    }
+  }
+  return { places: [], note: '' };
 }
 
 function readBias(query) {
@@ -139,17 +225,17 @@ export default async function handler(req, res) {
   const bias = readBias(req.query);
 
   const key = `${q.toLowerCase()}|${bias ? `${bias.lat},${bias.lon}` : ''}`;
-  let places = memo.get(key);
-  if (!places) {
+  let answer = memo.get(key);
+  if (!answer) {
     try {
-      places = await findPlaces(q, bias);
+      answer = await search(q, bias);
     } catch (err) {
       console.error(err);
       return res.status(502).json({ error: 'Place search is not available right now.' });
     }
     if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value);
-    memo.set(key, places);
+    memo.set(key, answer);
   }
   res.setHeader('Cache-Control', 'public, s-maxage=2592000, stale-while-revalidate=604800');
-  return res.status(200).json({ places });
+  return res.status(200).json(answer);
 }

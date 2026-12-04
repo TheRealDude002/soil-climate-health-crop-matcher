@@ -173,6 +173,11 @@ body.has-sheet { overflow: hidden; }
 .opt__detail { font-size: var(--s-1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet__msg { margin: 0.75rem 1rem; color: var(--muted); font-size: var(--s-1); }
 .sheet__msg:empty { display: none; }
+.sheet__note {
+  margin: 0.6rem 1rem 0.2rem; padding: 0.6rem 0.8rem; border-radius: var(--r-sm);
+  background: #fdf3d8; color: var(--night); font-size: var(--s-1); line-height: 1.4;
+}
+.sheet__note:empty { display: none; }
 .sheet__credit { margin: auto 0 0; padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom)); font-size: 0.75rem; color: var(--muted); }
 
 /* ---------- Page ---------- */

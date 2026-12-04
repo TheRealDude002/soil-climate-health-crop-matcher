@@ -57,6 +57,11 @@ function setPin(lat, lon, zoom) {
   try { localStorage.setItem('lastPin', JSON.stringify([lat, lon])); } catch { /* ignore */ }
 }
 
+function openMap() {
+  if ($('map-wrap').hidden) $('map-toggle').click();
+  else $('map-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 $('map-toggle').addEventListener('click', () => {
   const wrap = $('map-wrap');
   wrap.hidden = !wrap.hidden;
@@ -107,6 +112,7 @@ const sheet = $('sheet');
 const placeQ = $('place-q');
 const placeList = $('place-list');
 const placeMsg = $('place-msg');
+const placeNote = $('place-note');
 const answers = new Map();
 let options = [];       // what the list currently offers
 let active = -1;        // keyboard-highlighted option
@@ -115,6 +121,7 @@ let inflight = null;
 
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></svg>';
 const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+const MAPICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z"/><path d="M9 4v14M15 6v14"/></svg>';
 const TARGET = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>';
 
 const recent = () => { try { return JSON.parse(localStorage.getItem('recentPlaces') || '[]'); } catch { return []; } };
@@ -157,19 +164,21 @@ function renderOptions(q) {
   placeQ.removeAttribute('aria-activedescendant');
   placeList.innerHTML = options.map((o, i) => `
     <li id="opt-${i}" class="opt${o.type === 'gps' ? ' opt--gps' : ''}" role="option" aria-selected="false" data-i="${i}">
-      <span class="opt__icon">${o.type === 'gps' ? TARGET : o.type === 'recent' ? CLOCK : PIN}</span>
+      <span class="opt__icon">${o.type === 'gps' ? TARGET : o.type === 'map' ? MAPICON : o.type === 'recent' ? CLOCK : PIN}</span>
       <span class="opt__text">
-        <span class="opt__name">${o.type === 'gps' ? 'Use my current location' : highlight(o.name, q)}</span>
+        <span class="opt__name">${o.type === 'gps' ? 'Use my current location' : o.type === 'map' ? 'Choose on the map instead' : highlight(o.name, q)}</span>
         ${o.type === 'gps' ? '<span class="opt__detail">Most accurate if you are on the farm</span>'
+          : o.type === 'map' ? '<span class="opt__detail">Find your farm and tap it</span>'
           : `<span class="opt__detail">${esc([o.kind, o.detail, o.postcode].filter(Boolean).join(', '))}</span>`}
       </span>
-      ${o.type === 'gps' || !kmFrom(o) ? '' : `<span class="opt__km">${kmFrom(o)}</span>`}
+      ${o.type === 'gps' || o.type === 'map' || !kmFrom(o) ? '' : `<span class="opt__km">${kmFrom(o)}</span>`}
     </li>`).join('');
 }
 
 function showIdle() {
   options = [{ type: 'gps' }, ...recent().map((r) => ({ ...r, type: 'recent' }))];
   placeMsg.textContent = recent().length ? '' : 'Start typing the name of your town, village, LGA or postcode.';
+  placeNote.textContent = '';
   renderOptions('');
 }
 
@@ -206,31 +215,37 @@ async function searchPlaces(q) {
   inflight?.abort();
   const bias = biasParams();
   const key = `${q.toLowerCase()}|${bias.lat || ''},${bias.lon || ''}`;
-  let places = answers.get(key);
-  if (!places) {
+  let answer = answers.get(key);
+  if (!answer) {
     inflight = new AbortController();
     sheet.classList.add('is-loading');
     try {
       const r = await fetch(`/api/geocode?${new URLSearchParams({ q, ...bias })}`, { signal: inflight.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      places = (await r.json()).places;
-      answers.set(key, places);
+      const json = await r.json();
+      answer = { places: json.places || [], note: json.note || '' };
+      answers.set(key, answer);
     } catch (err) {
       if (err.name === 'AbortError') return;
       sheet.classList.remove('is-loading');
-      options = [{ type: 'gps' }];
+      options = [{ type: 'gps' }, { type: 'map' }];
       renderOptions(q);
-      placeMsg.textContent = 'Place search is not available right now. Use your current location, or close this and choose on the map.';
+      placeNote.textContent = '';
+      placeMsg.textContent = 'Place search is not available right now. Use your current location, or choose on the map.';
       return;
     }
     sheet.classList.remove('is-loading');
   }
   if (placeQ.value.replace(/\s+/g, ' ').trim().toLowerCase() !== q.toLowerCase()) return; // typed on since
-  options = places.map((p) => ({ ...p, type: 'place' }));
+  const { places, note } = answer;
+  // When the exact place was not found, results are only near it: offer the
+  // map too, and open it after picking so the pin can be moved.
+  options = [...places.map((p) => ({ ...p, type: 'place', approx: !!note })), ...(note || !places.length ? [{ type: 'map' }] : [])];
   renderOptions(q);
+  placeNote.textContent = note;
   if (places.length) placeMsg.textContent = '';
   else if (/^\d{3,6}$/.test(q)) placeMsg.textContent = `No match for postcode ${q}. Many Nigerian postcodes are not on the map yet, so try your town or village name.`;
-  else placeMsg.textContent = `No place called "${q}" found in Nigeria. Check the spelling, or try a nearby town.`;
+  else placeMsg.textContent = `No place called "${q}" found in Nigeria. Check the spelling, try the area or town name, or choose on the map.`;
 }
 
 placeQ.addEventListener('input', () => {
@@ -279,9 +294,17 @@ function choose(o) {
   if (!o) return;
   closeSheet();
   if (o.type === 'gps') { $('gps').click(); return; }
-  const { type, ...place } = o;
+  if (o.type === 'map') { openMap(); return; }
+  const { type, approx, ...place } = o;
   remember(place);
   setPin(place.lat, place.lon, 13);
+  if (approx) {
+    // Only near the farm: let the farmer move the pin before checking.
+    openMap();
+    map?.setView([place.lat, place.lon], 15);
+    $('pin-text').textContent = `Pin is on ${place.name}. Drag it to your farm, then tap Check this spot.`;
+    return;
+  }
   runCheck();
 }
 
