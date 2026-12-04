@@ -59,9 +59,24 @@ npm test                       # scoring, recommendation and grid tests
 2. Create a free iSDAsoil account: https://www.isda-africa.com/isdasoil/
 3. In the Vercel project settings, add environment variables `ISDA_USERNAME` and `ISDA_PASSWORD`. They stay on the server; the phone never sees them.
 4. Until they are set, `/api/soil` returns 503 and the app uses the built-in grid.
+5. Optional: add `PEXELS_API_KEY` (free from https://www.pexels.com/api/) for crop photos from Pexels. Without it, photos come from Wikimedia Commons.
 
 Vercel's free Hobby plan is for non-commercial use — fine for the demo/pitch; an
 organisation serving farmers may need the Pro plan or a move to Netlify.
+
+## Crop photos
+
+Photos are looked up for whichever crops appear in a result, not stored in the repo
+(`api/photo.js`, `js/photos.js`, `js/photo-sources.js`):
+
+1. Pexels search (free licence, credit not required but given), if `PEXELS_API_KEY` is set.
+2. Wikimedia Commons: the lead photo of the Wikipedia article for the crop's
+   scientific name, or a Commons photo search when the lead image is a botanical
+   drawing. Freely licensed; every photo links to its Commons page for credit.
+
+Answers are cached on the Vercel CDN for 30 days and on the phone for 30 days.
+Sizes are kept small for mobile data: ~120 px list thumbnails, 500 px cards,
+~960 px for the hero only. Crops without a photo get a coloured tile with their initial.
 
 ## Rebuilding the extended crop list
 

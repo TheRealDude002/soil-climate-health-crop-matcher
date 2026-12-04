@@ -5,25 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Crop Match — what should I plant here?</title>
   <meta name="description" content="Find out which crops grow well on your farm, when to plant them, and what to fix.">
-  <meta name="theme-color" content="#1F3A5F">
+  <meta name="theme-color" content="#14213D">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <header class="band">
-    <div class="band__inner">
-      <h1>Crop Match</h1>
-      <p>What should I plant here?</p>
+  <header class="hero" aria-labelledby="hero-h">
+    <div class="hero__slides" id="slides" aria-hidden="true"></div>
+    <div class="hero__shade" aria-hidden="true"></div>
+    <p class="brand">Crop Match</p>
+    <div class="hero__content">
+      <h1 id="hero-h">What should I plant here?</h1>
+      <p class="hero__sub">Your farm's rain and soil, matched to the crops that suit it.</p>
+      <button id="gps" class="btn btn--go" type="button">Use my location</button>
+      <button id="map-toggle" class="link link--light" type="button" aria-expanded="false" aria-controls="map-wrap">Choose on the map instead</button>
     </div>
+    <p class="hero__credit" id="hero-credit"></p>
   </header>
 
   <main class="page">
     <section class="start" aria-label="Your farm's location">
-      <button id="gps" class="btn btn--go" type="button">Use my location</button>
-      <button id="map-toggle" class="link" type="button" aria-expanded="false" aria-controls="map-wrap">Choose on the map instead</button>
       <div id="map-wrap" hidden>
         <div id="map" class="map" role="application" aria-label="Map. Tap where your farm is."></div>
         <p id="pin-text" class="hint">Tap the map where your farm is.</p>
@@ -33,22 +40,28 @@
     </section>
 
     <section id="results" class="results" hidden>
-      <h2 id="best-h">Best crops for your farm</h2>
+      <h2 id="best-h">Best for your farm</h2>
       <p id="lede" class="lede"></p>
-      <ol id="ranked" class="picks" aria-labelledby="best-h"></ol>
-      <button id="show-more" class="btn btn--outline" type="button" hidden>See more crops</button>
+      <ol id="deck" class="deck" aria-labelledby="best-h"></ol>
+      <div id="detail" class="detail" aria-live="polite"></div>
+
+      <div id="others" hidden>
+        <h2 class="h-sec">Also worth a look</h2>
+        <ol id="ranked" class="rows"></ol>
+        <button id="show-more" class="btn btn--outline" type="button" hidden>See more crops</button>
+      </div>
 
       <h2 class="h-sec" id="find-h">Check another crop</h2>
       <input id="crop-search" class="find__input" type="search" autocomplete="off" aria-labelledby="find-h"
              placeholder="Type a crop, e.g. cocoa, ewa, masara" aria-describedby="find-msg" aria-controls="find-list">
       <p id="find-msg" class="hint" role="status"></p>
       <ul id="find-list" class="find__list"></ul>
-      <ol id="one-result" class="picks"></ol>
+      <ol id="one-result" class="rows"></ol>
 
       <div id="dry" hidden>
         <h2 class="h-sec" id="dry-h">Dry season, with irrigation</h2>
         <p class="hint">Only if you have a reliable water source after the rains end.</p>
-        <ol id="irrigated" class="picks" aria-labelledby="dry-h"></ol>
+        <ol id="irrigated" class="rows" aria-labelledby="dry-h"></ol>
       </div>
 
       <section id="farm" class="farm" aria-labelledby="farm-h">
@@ -84,7 +97,7 @@
 
   <footer class="foot">
     <p>These are estimates from soil and climate maps, not a test of your field. Check big decisions with an extension officer.</p>
-    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop needs from FAO and IITA guides and <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop needs from FAO and IITA guides and <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Photos from <a href="https://www.pexels.com">Pexels</a> and <a href="https://commons.wikimedia.org">Wikimedia Commons</a>; each photo links to its source.</p>
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

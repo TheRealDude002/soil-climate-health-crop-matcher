@@ -6,14 +6,14 @@ import { recommend, windowText } from './recommendations.js';
 import { loadConditions, SOURCES, SOIL_KEYS } from './data.js';
 import { loadCommon, loadExtended, searchCrops } from './extended.js';
 import { inNigeria } from './regional.js';
+import { cropPhoto } from './photos.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (key, v) => (v == null ? '—' : Number(v).toFixed(PARAM_INFO[key].digits));
-const FIRST = 5;
 const PAGE = 10;
 
-const state = { lat: null, lon: null, cond: null, manual: null, ranking: null, shown: FIRST };
+const state = { lat: null, lon: null, cond: null, manual: null, ranking: null, shown: 10 };
 
 function setStatus(msg, isError = false) {
   const el = $('status');
@@ -191,7 +191,7 @@ async function runCheck({ quiet = false } = {}) {
     const [cond, common] = await Promise.all([loadConditions(state.lat, state.lon, state.manual), loadCommon()]);
     registerCrops(common);
     state.cond = cond;
-    if (!quiet) state.shown = FIRST;
+    if (!quiet) { state.shown = 10; selected = 0; }
     state.ranking = rankCrops(cond, pool());
     render();
     setStatus('');
@@ -213,10 +213,15 @@ function pool() {
 
 /* ---------- Rendering ---------- */
 
+const DECK = 5;
+
 function render() {
   $('results').hidden = false;
   const onset = rainOnsetMonth(state.cond.climate.rainMm);
-  $('lede').textContent = onset ? `Rains usually start in ${MONTHS_LONG[onset - 1]}. Tap a crop to see what to do.` : 'Tap a crop to see what to do.';
+  $('lede').textContent = onset
+    ? `Rains usually start in ${MONTHS_LONG[onset - 1]}. Swipe through your top crops and tap one to see what to do.`
+    : 'Swipe through your top crops and tap one to see what to do.';
+  renderDeck();
   renderRanked();
   const irr = state.ranking.irrigated;
   $('dry').hidden = !irr.length;
@@ -225,12 +230,62 @@ function render() {
   renderFarm();
 }
 
+/* Top crops: a swipeable deck of photo cards. The selected card's advice shows below it. */
+let selected = 0;
+function renderDeck() {
+  const top = state.ranking.rainfed.slice(0, DECK);
+  if (selected >= top.length) selected = 0;
+  const deck = $('deck');
+  deck.innerHTML = '';
+  top.forEach((r, i) => deck.appendChild(card(r, i)));
+  deck.classList.remove('is-in');
+  void deck.offsetWidth; // restart the reveal
+  deck.classList.add('is-in');
+  showDetail(top[selected]);
+}
+
+function card(r, i) {
+  const li = document.createElement('li');
+  li.className = `card is-${r.label}`;
+  li.style.setProperty('--i', i);
+  const pct = Math.round(r.composite * 100);
+  li.innerHTML = `
+    <button type="button" class="card__btn" aria-pressed="${i === selected}">
+      ${photoSlot(r.crop, 'card__img')}
+      <span class="card__shade" aria-hidden="true"></span>
+      <span class="ring" style="--p:${pct}" aria-hidden="true">
+        <svg viewBox="0 0 44 44"><circle class="ring__track" cx="22" cy="22" r="19"/><circle class="ring__fill" cx="22" cy="22" r="19" pathLength="100"/></svg>
+        <span class="ring__n">${pct}</span>
+      </span>
+      <span class="card__text">
+        <span class="verdict">${VERDICT[r.label]}</span>
+        <span class="card__name">${esc(r.crop.name)}</span>
+        ${r.crop.local ? `<span class="card__local">${esc(r.crop.local)}</span>` : ''}
+        <span class="card__when">${esc(whenShort(r))}</span>
+      </span>
+    </button>`;
+  li.querySelector('.card__btn').addEventListener('click', () => {
+    selected = i;
+    for (const b of $('deck').querySelectorAll('.card__btn')) b.setAttribute('aria-pressed', 'false');
+    li.querySelector('.card__btn').setAttribute('aria-pressed', 'true');
+    showDetail(r);
+  });
+  loadPhoto(li, r.crop);
+  return li;
+}
+
+function showDetail(r) {
+  const box = $('detail');
+  if (!r) { box.innerHTML = ''; return; }
+  box.innerHTML = `<h3 class="detail__h">${esc(r.crop.name)}: what to do</h3>${detailHtml(r)}`;
+  loadCredit(box, r.crop);
+}
+
 function renderRanked() {
-  const list = state.ranking.rainfed;
-  renderList($('ranked'), list.slice(0, state.shown));
-  const left = list.length - state.shown;
-  $('show-more').hidden = left <= 0;
-  $('show-more').textContent = 'See more crops';
+  const list = state.ranking.rainfed.slice(DECK);
+  $('others').hidden = !list.length;
+  renderList($('ranked'), list.slice(0, state.shown - DECK));
+  $('show-more').hidden = state.shown >= state.ranking.rainfed.length;
 }
 
 $('show-more').addEventListener('click', () => {
@@ -249,6 +304,84 @@ function whenShort(r) {
   if (r.crop.perennial) return `Plant at the start of the rains, ${MONTHS_LONG[r.window.start - 1]}`;
   return `Plant ${windowText(r.window)}`;
 }
+
+/* ---------- Photos ---------- */
+
+const GROUP_HUE = { cereal: 38, legume: 95, roots: 25, vegetable: 5, fruit: 330, tree: 140, spice: 15, fibre: 200, oil: 45 };
+
+/** A coloured tile with the crop's initial; a photo fades in over it when one is found. */
+function photoSlot(crop, cls) {
+  const hue = GROUP_HUE[crop.group] ?? 210;
+  return `<span class="${cls} photo" style="--h:${hue}"><span class="photo__initial" aria-hidden="true">${esc(crop.name[0])}</span></span>`;
+}
+
+const seen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    seen.unobserve(e.target);
+    e.target._loadPhoto?.();
+  }
+}, { rootMargin: '200px' });
+
+function loadPhoto(el, crop, size = 'src') {
+  const slot = el.querySelector('.photo');
+  if (!slot) return;
+  slot._loadPhoto = () => cropPhoto(crop).then((p) => {
+    if (!p) return;
+    const img = new Image();
+    img.alt = '';
+    img.decoding = 'async';
+    img.src = size === 'thumb' ? p.thumb : p.src;
+    img.onload = () => { slot.appendChild(img); requestAnimationFrame(() => requestAnimationFrame(() => img.classList.add('is-loaded'))); };
+  });
+  seen.observe(slot);
+}
+
+function loadCredit(box, crop) {
+  cropPhoto(crop).then((p) => {
+    if (!p || !box.isConnected) return;
+    const c = document.createElement('p');
+    c.className = 'credit';
+    c.innerHTML = `Photo: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.credit)}</a>`;
+    box.appendChild(c);
+  });
+}
+
+/* Hero: a slow crossfade through crop photos. */
+const HERO_CROPS = ['maize', 'cassava', 'yam', 'pepper', 'tomato', 'rice'];
+(async function heroSlides() {
+  const box = $('slides');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const slides = [];
+  let current = -1;
+  const show = (i) => {
+    slides.forEach((s, j) => s.el.classList.toggle('is-active', j === i));
+    current = i;
+    const p = slides[i].photo;
+    $('hero-credit').innerHTML = `${esc(slides[i].crop.name)}. Photo: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.credit)}</a>`;
+  };
+  for (const id of HERO_CROPS) {
+    const crop = cropById(id);
+    if (!crop) continue;
+    const photo = await cropPhoto(crop);
+    if (!photo) continue;
+    const el = document.createElement('div');
+    el.className = 'slide';
+    const img = new Image();
+    img.alt = '';
+    img.src = photo.hero || photo.src;
+    el.appendChild(img);
+    await new Promise((ok) => { img.onload = ok; img.onerror = ok; });
+    if (!img.naturalWidth) continue;
+    box.appendChild(el);
+    slides.push({ el, crop, photo });
+    if (current < 0) show(0);
+    if (reduce) break; // one still photo is enough without motion
+  }
+  if (slides.length > 1 && !reduce) setInterval(() => show((current + 1) % slides.length), 6000);
+})();
+
+/* ---------- Crop details ---------- */
 
 const FIT = (p) => {
   if (p.status === 'irrigated') return ['none', 'Irrigated'];
@@ -290,12 +423,8 @@ function recRank(x, r) {
   return { limit: 2, fix: 3, info: 4 }[x.kind] ?? 5;
 }
 
-let rowSeq = 0;
-function row(r) {
+function detailHtml(r) {
   const crop = r.crop;
-  const id = `crop-${++rowSeq}`;
-  const li = document.createElement('li');
-  li.className = `pick is-${r.label}`;
   const recs = recommend(r, state.ranking.rainfed)
     .map((x, i) => ({ ...x, i }))
     .sort((a, b) => recRank(a, r) - recRank(b, r) || a.i - b.i);
@@ -303,43 +432,51 @@ function row(r) {
   const rest = recs.slice(2);
   const general = crop.tier === 'extended';
   const recItem = (x) => `<li class="rec rec--${x.kind}"><strong>${esc(x.title)}</strong> ${esc(x.text)}</li>`;
-
   const factors = r.params.map((p) => {
     const [tone, word] = FIT(p);
     const u = PARAM_INFO[p.key].unit && p.value != null ? ` ${PARAM_INFO[p.key].unit}` : '';
     return `<li class="factor"><span class="factor__name">${esc(factorLabel(r, p.key))}</span><span class="fit fit--${tone}">${word}</span><span class="factor__val">${fmt(p.key, p.value)}${esc(u)}, ${esc(needText(p))}</span></li>`;
   }).join('');
-
   const seasonText = crop.perennial
     ? 'A tree or long-lived crop, so it is judged on the whole year.'
     : `It takes about ${crop.cycleMonths} months, so the season judged runs ${MONTHS_LONG[r.season.months[0]]} to ${MONTHS_LONG[r.season.months[r.season.months.length - 1]]}.`;
+  return `
+    ${r.cap ? `<p class="why">${esc(capText(r))}</p>` : ''}
+    ${top.length ? `<ul class="recs">${top.map(recItem).join('')}</ul>` : '<p class="ok-note">Nothing to fix. Conditions suit this crop.</p>'}
+    <details class="more-info">
+      <summary>Why this rating</summary>
+      <p>${esc(seasonText)}</p>
+      <ul class="factors">${factors}</ul>
+      ${rest.length ? `<ul class="recs">${rest.map(recItem).join('')}</ul>` : ''}
+      <p class="hint">Score ${Math.round(r.composite * 100)} out of 100.${general ? ` General estimate from FAO EcoCrop for ${esc(crop.sci)}, not checked for Nigerian varieties.` : ''}</p>
+    </details>`;
+}
 
+let rowSeq = 0;
+function row(r) {
+  const crop = r.crop;
+  const id = `crop-${++rowSeq}`;
+  const li = document.createElement('li');
+  li.className = `row is-${r.label}`;
   li.innerHTML = `
-    <button class="pick__head" type="button" aria-expanded="false" aria-controls="${id}">
-      <span class="dot" aria-hidden="true"></span>
-      <span class="pick__main">
-        <span class="pick__name">${esc(crop.name)}${crop.local ? ` <span class="pick__local">${esc(crop.local)}</span>` : ''}</span>
-        <span class="pick__when">${esc(whenShort(r))}</span>
+    <button class="row__head" type="button" aria-expanded="false" aria-controls="${id}">
+      ${photoSlot(crop, 'thumb')}
+      <span class="row__main">
+        <span class="row__name">${esc(crop.name)}${crop.local ? ` <span class="row__local">${esc(crop.local)}</span>` : ''}</span>
+        <span class="row__when">${esc(whenShort(r))}</span>
       </span>
       <span class="verdict">${VERDICT[r.label]}</span>
     </button>
-    <div class="pick__body" id="${id}" hidden>
-      ${r.cap ? `<p class="why">${esc(capText(r))}</p>` : ''}
-      ${top.length ? `<ul class="recs">${top.map(recItem).join('')}</ul>` : '<p>Nothing to fix. Conditions suit this crop.</p>'}
-      <details class="more-info">
-        <summary>Why this rating</summary>
-        <p>${esc(seasonText)}</p>
-        <ul class="factors">${factors}</ul>
-        ${rest.length ? `<ul class="recs">${rest.map(recItem).join('')}</ul>` : ''}
-        <p class="hint">Score ${Math.round(r.composite * 100)} out of 100.${general ? ` General estimate from FAO EcoCrop for ${esc(crop.sci)}, not checked for Nigerian varieties.` : ''}</p>
-      </details>
-    </div>`;
-  const head = li.querySelector('.pick__head');
+    <div class="row__body" id="${id}" hidden></div>`;
+  const head = li.querySelector('.row__head');
+  const body = li.querySelector('.row__body');
   head.addEventListener('click', () => {
     const isOpen = head.getAttribute('aria-expanded') === 'true';
     head.setAttribute('aria-expanded', String(!isOpen));
-    li.querySelector('.pick__body').hidden = isOpen;
+    if (!isOpen && !body.innerHTML) { body.innerHTML = detailHtml(r); loadCredit(body, crop); }
+    body.hidden = isOpen;
   });
+  loadPhoto(li, crop, 'thumb');
   return li;
 }
 
@@ -451,10 +588,10 @@ function renderFound(open = false) {
   const { rainfed, irrigated } = scoreCrop(crop, state.cond);
   for (const r of [rainfed, irrigated].filter(Boolean)) {
     const li = row(r);
-    if (r.irrigated) li.querySelector('.pick__when').textContent += ', dry season with irrigation';
+    if (r.irrigated) li.querySelector('.row__when').textContent += ', dry season with irrigation';
     out.appendChild(li);
   }
-  if (open) out.querySelector('.pick__head')?.click();
+  if (open) out.querySelector('.row__head')?.click();
 }
 
 /* ---------- Offline shell ---------- */
