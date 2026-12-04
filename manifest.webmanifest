@@ -1,0 +1,12 @@
+{
+  "name": "Crop Match",
+  "short_name": "Crop Match",
+  "description": "See what grows best on your land, what to fix, and when to plant.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f0",
+  "theme_color": "#23395B",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

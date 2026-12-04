@@ -1,0 +1,87 @@
+# Crop Match — soil & climate crop suitability
+
+A free mobile-web tool for Nigerian smallholder farmers. Pick your farm on the
+map (or use GPS) and see which crops suit its soil and climate, what to fix,
+and when to plant. See the PRD: [`Crop Suitability & Planting Recommendation Model — PRD.md`](./Crop%20Suitability%20&%20Planting%20Recommendation%20Model%20—%20PRD.md).
+
+No build step, no framework, no paid services. Plain HTML/CSS/ES modules so
+it stays light on basic Android phones.
+
+## Run locally
+
+```sh
+python -m http.server 5173     # or: npm run dev
+```
+
+Open http://localhost:5173. Locally there is no `/api/soil` function, so soil
+comes from the built-in grid (that's fallback layer 6 working as designed).
+
+```sh
+npm test                       # scoring, recommendation and grid tests
+```
+
+## How it works
+
+1. **Location** — GPS (`navigator.geolocation`) or tap/drag a pin on a Leaflet + OpenStreetMap map.
+2. **Climate** — NASA POWER monthly climatology (2001–2025): rainfall and temperature. Cached on the phone.
+3. **Zone** — from annual rainfall: wet (≥1,600 mm), moderately wet (1,100–1,600), fairly dry (650–1,100), dry (<650). Picks the planting windows.
+4. **Soil** — layered fallback chain (first that answers wins; each value is labelled with its source):
+
+   | # | Layer | Where |
+   |---|-------|-------|
+   | 1 | Farmer's own soil test | form in the app |
+   | 2 | Saved on this phone | localStorage (earlier iSDAsoil answers) |
+   | 3 | Saved on the server | Vercel CDN cache + in-memory cache |
+   | 4 | iSDAsoil live (30 m) | `api/soil.js` logs in server-side |
+   | 5 | iSDAsoil nearby points (~300 m) | `api/soil.js` |
+   | 6 | Built-in Nigeria grid (~1 km, offline) | `data/soilgrid/` |
+   | 7 | Regional averages | `js/regional.js` |
+   | 8 | Climate only | — |
+
+5. **Scoring** (`js/scoring.js`) — rule-based, not ML:
+   - Trapezoid score 0–1 per factor against the crop's ranges (`js/crops.js`). Nutrients are one-sided.
+   - Rainfall and temperature are measured over the crop's actual growing cycle from its planting month; the best planting window is chosen.
+   - Weighted average: pH, rain, temperature 0.22 each; nitrogen, organic carbon 0.12; phosphorus, potassium 0.05. Missing factors are left out and the weights re-normalised.
+   - High ≥ 0.75, Moderate ≥ 0.5, Low below.
+   - **Caps:** rain or temperature scoring 0 or below 0.5 → Low (cannot be fixed). pH scoring 0 → Low; pH below 0.5 → at most Moderate (lime can correct it).
+   - Dry-season irrigated crops are listed separately ("If you can irrigate"), with rainfall not scored.
+6. **Advice** (`js/recommendations.js`) — any factor below 0.9 gets plain-language advice: lime rates, fertiliser bags/ha, manure, irrigation, or "can't be fixed — try these crops instead".
+
+## Deploy (Vercel)
+
+1. Import this GitHub repo in Vercel. No build command or framework needed.
+2. Create a free iSDAsoil account: https://www.isda-africa.com/isdasoil/
+3. In the Vercel project settings, add environment variables `ISDA_USERNAME` and `ISDA_PASSWORD`. They stay on the server; the phone never sees them.
+4. Until they are set, `/api/soil` returns 503 and the app uses the built-in grid.
+
+Vercel's free Hobby plan is for non-commercial use — fine for the demo/pitch; an
+organisation serving farmers may need the Pro plan or a move to Netlify.
+
+## Rebuilding the offline soil grid
+
+```sh
+npm install
+npm run build:soilgrid
+```
+
+Reads the Nigeria window of iSDAsoil's open Cloud-Optimized GeoTIFFs on AWS
+(~960 m overview, HTTP range requests only — not the 25–57 GB full files),
+takes the median per 0.01° cell and writes 1°×1° tiles (~50 KB each). A phone
+only downloads the tile it needs, and the service worker keeps it for offline use.
+
+Note: iSDAsoil's metadata says nitrogen is stored as `expm1(x/10)`, but that
+gives impossible values; `expm1(x/100)` gives realistic 0.3–2 g/kg and is what
+`js/soilgrid.js` uses.
+
+## Honesty notes
+
+- Soil values are modelled estimates (iSDAsoil 30 m, or ~1 km for the built-in grid), not lab tests. The app says so on every result.
+- Crop ranges, planting windows, fertiliser rates and local crop names are starting estimates from FAO EcoCrop / FAO crop calendar / IITA guides. They need an agronomist's review before real farmers rely on them.
+- NASA POWER is coarse (~0.5°) and under-reports rain in some places (e.g. the Jos plateau), so zones are named by rainfall, not geography.
+- Scores are agronomic estimates, not yield predictions.
+
+## Data credits
+
+- Soil: iSDAsoil — Hengl et al. (2021), *Sci Rep* 11:6130, CC-BY 4.0
+- Climate: NASA POWER (power.larc.nasa.gov)
+- Map: © OpenStreetMap contributors, Leaflet

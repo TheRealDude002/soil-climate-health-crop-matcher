@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Crop Match — what grows best on your land</title>
+  <meta name="description" content="Pick your farm on the map and see which crops suit its soil and climate, what to fix, and when to plant.">
+  <meta name="theme-color" content="#23395B">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="band">
+    <div class="band__inner">
+      <h1>Crop Match</h1>
+      <p>See what grows best on your land, what to fix, and when to plant.</p>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="step" aria-labelledby="where-h">
+      <h2 id="where-h">Where is your farm?</h2>
+      <button id="gps" class="btn btn--primary" type="button">Use my location</button>
+      <div id="map" class="map" role="application" aria-label="Map. Tap to place the pin on your farm."></div>
+      <p id="pin-text" class="hint">Or tap the map to place the pin on your farm.</p>
+
+      <details id="soiltest" class="soiltest">
+        <summary>I have a soil test</summary>
+        <p class="hint">Copy the numbers from your lab report. Leave a box empty if it's not on the report.</p>
+        <form id="soil-form" class="soil-form" novalidate>
+          <label>pH (in water)
+            <input name="ph" inputmode="decimal" autocomplete="off" placeholder="e.g. 6.2">
+          </label>
+          <label>Total nitrogen <span class="unit">%</span>
+            <input name="n" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.12">
+          </label>
+          <label>Organic carbon <span class="unit">%</span>
+            <input name="oc" inputmode="decimal" autocomplete="off" placeholder="e.g. 1.1">
+          </label>
+          <label>Available phosphorus <span class="unit">mg/kg (ppm)</span>
+            <input name="p" inputmode="decimal" autocomplete="off" placeholder="e.g. 12">
+          </label>
+          <label>Exchangeable potassium <span class="unit">cmol/kg</span>
+            <input name="k" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.25">
+          </label>
+          <div class="soil-form__actions">
+            <button type="button" id="soil-clear" class="btn btn--quiet">Clear soil test</button>
+          </div>
+          <p id="soil-form-msg" class="form-msg" role="status"></p>
+        </form>
+      </details>
+
+      <button id="check" class="btn btn--go" type="button" disabled>Check this farm</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="results" class="results" hidden aria-labelledby="results-h">
+      <h2 id="results-h" class="visually-hidden">Results</h2>
+      <div id="farm" class="farm"></div>
+
+      <div class="tabs" role="tablist" aria-label="Result views">
+        <button role="tab" id="tab-best" aria-selected="true" aria-controls="panel-best">Best crops here</button>
+        <button role="tab" id="tab-one" aria-selected="false" aria-controls="panel-one" tabindex="-1">Check one crop</button>
+      </div>
+
+      <div id="panel-best" role="tabpanel" aria-labelledby="tab-best">
+        <ol id="ranked" class="crop-list"></ol>
+        <h3 class="sub">If you can irrigate (dry season)</h3>
+        <p class="hint">These crops are planted after the rains end and need a reliable water source.</p>
+        <ol id="irrigated" class="crop-list"></ol>
+      </div>
+
+      <div id="panel-one" role="tabpanel" aria-labelledby="tab-one" hidden>
+        <label class="pick">Which crop do you want to grow?
+          <select id="crop-pick"></select>
+        </label>
+        <div id="one-result"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p><strong>How sure is this?</strong> Soil values are modelled estimates, not a lab test of your field. Crop needs are starting values from FAO and IITA guides. Scores are agronomic estimates, not yield predictions. Check big decisions with an extension officer.</p>
+    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
