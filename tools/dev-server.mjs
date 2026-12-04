@@ -29,7 +29,9 @@ const TYPES = {
 async function runApi(name, url, req, res) {
   const file = join(ROOT, 'api', `${name}.js`);
   if (!existsSync(file)) return false;
-  const { default: handler } = await import(pathToFileURL(file).href);
+  // Re-import when the file changes, so edits show up without a restart.
+  const { mtimeMs } = await stat(file);
+  const { default: handler } = await import(`${pathToFileURL(file).href}?v=${mtimeMs}`);
   req.query = Object.fromEntries(url.searchParams);
   res.status = (code) => { res.statusCode = code; return res; };
   res.json = (body) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); return res; };

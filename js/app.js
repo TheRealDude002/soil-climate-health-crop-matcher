@@ -98,62 +98,160 @@ $('gps').addEventListener('click', () => {
 
 $('check').addEventListener('click', runCheck);
 
-/* ---------- Place search (Nominatim via /api/geocode) ---------- */
+/* ---------- Place search: type-ahead, like a ride-hailing app ---------- */
 
-// Runs only when Search is pressed (Nominatim forbids search-as-you-type),
-// remembers answers on the phone, and waits at least a second between searches.
-let lastSearch = 0;
-$('place-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const q = $('place-q').value.replace(/\s+/g, ' ').trim();
-  const msg = $('place-msg');
-  const list = $('place-list');
-  list.innerHTML = '';
-  if (q.length < 2) { msg.textContent = 'Type the name of a town, village or LGA.'; return; }
-  const wait = lastSearch + 1000 - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastSearch = Date.now();
+// A full-screen panel. Results update as each letter is typed (Photon via
+// /api/geocode): requests wait ~250 ms after the last key and stale ones are
+// cancelled. Answers are remembered for the session; recent places for good.
+const sheet = $('sheet');
+const placeQ = $('place-q');
+const placeList = $('place-list');
+const placeMsg = $('place-msg');
+const answers = new Map();
+let options = [];       // what the list currently offers
+let active = -1;        // keyboard-highlighted option
+let typing = null;
+let inflight = null;
 
-  const btn = $('place-form').querySelector('button');
-  btn.disabled = true;
-  msg.textContent = 'Searching…';
-  let places;
-  try {
-    const saved = JSON.parse(localStorage.getItem(`place:${q.toLowerCase()}`) || 'null');
-    if (saved) places = saved;
-    else {
-      const r = await fetch(`/api/geocode?${new URLSearchParams({ q })}`, { signal: AbortSignal.timeout(10000) });
+const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></svg>';
+const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+const TARGET = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>';
+
+const recent = () => { try { return JSON.parse(localStorage.getItem('recentPlaces') || '[]'); } catch { return []; } };
+function remember(p) {
+  const list = [p, ...recent().filter((r) => !(r.name === p.name && r.detail === p.detail))].slice(0, 5);
+  try { localStorage.setItem('recentPlaces', JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+function openSheet() {
+  sheet.hidden = false;
+  document.body.classList.add('has-sheet');
+  placeQ.value = '';
+  $('place-clear').hidden = true;
+  showIdle();
+  requestAnimationFrame(() => { sheet.classList.add('is-open'); placeQ.focus(); });
+}
+function closeSheet() {
+  sheet.classList.remove('is-open');
+  document.body.classList.remove('has-sheet');
+  clearTimeout(typing);
+  inflight?.abort();
+  setTimeout(() => { sheet.hidden = true; }, 200);
+  $('place-open').focus();
+}
+$('place-open').addEventListener('click', openSheet);
+$('sheet-close').addEventListener('click', closeSheet);
+sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
+/** Bold the part of the name that matches what was typed, like ride-hailing apps do. */
+function highlight(name, q) {
+  const i = q ? name.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (i < 0) return esc(name);
+  return `${esc(name.slice(0, i))}<b>${esc(name.slice(i, i + q.length))}</b>${esc(name.slice(i + q.length))}`;
+}
+
+function renderOptions(q) {
+  active = -1;
+  placeQ.setAttribute('aria-expanded', String(options.length > 0));
+  placeQ.removeAttribute('aria-activedescendant');
+  placeList.innerHTML = options.map((o, i) => `
+    <li id="opt-${i}" class="opt${o.type === 'gps' ? ' opt--gps' : ''}" role="option" aria-selected="false" data-i="${i}">
+      <span class="opt__icon">${o.type === 'gps' ? TARGET : o.type === 'recent' ? CLOCK : PIN}</span>
+      <span class="opt__text">
+        <span class="opt__name">${o.type === 'gps' ? 'Use my current location' : highlight(o.name, q)}</span>
+        ${o.type === 'gps' ? '<span class="opt__detail">Most accurate if you are on the farm</span>'
+          : `<span class="opt__detail">${esc([o.kind, o.detail, o.postcode].filter(Boolean).join(', '))}</span>`}
+      </span>
+    </li>`).join('');
+}
+
+function showIdle() {
+  options = [{ type: 'gps' }, ...recent().map((r) => ({ ...r, type: 'recent' }))];
+  placeMsg.textContent = recent().length ? '' : 'Start typing the name of your town, village, LGA or postcode.';
+  renderOptions('');
+}
+
+async function searchPlaces(q) {
+  inflight?.abort();
+  const key = q.toLowerCase();
+  let places = answers.get(key);
+  if (!places) {
+    inflight = new AbortController();
+    sheet.classList.add('is-loading');
+    try {
+      const r = await fetch(`/api/geocode?${new URLSearchParams({ q })}`, { signal: inflight.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       places = (await r.json()).places;
-      try { localStorage.setItem(`place:${q.toLowerCase()}`, JSON.stringify(places)); } catch { /* ignore */ }
+      answers.set(key, places);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      sheet.classList.remove('is-loading');
+      options = [{ type: 'gps' }];
+      renderOptions(q);
+      placeMsg.textContent = 'Place search is not available right now. Use your current location, or close this and choose on the map.';
+      return;
     }
-  } catch {
-    msg.textContent = 'Place search is not available right now. Use your location or choose on the map.';
-    btn.disabled = false;
-    return;
+    sheet.classList.remove('is-loading');
   }
-  btn.disabled = false;
-  if (!places.length) {
-    msg.textContent = `No place called "${q}" found in Nigeria. Try a nearby town, or choose on the map.`;
-    return;
-  }
-  msg.textContent = places.length === 1 ? '' : 'Which one?';
-  list.innerHTML = places.map((p, i) => `
-    <li><button type="button" class="place__item" data-i="${i}">
-      <span class="place__name">${esc(p.name)}</span>
-      ${p.detail ? `<span class="place__detail">${esc(p.detail)}</span>` : ''}
-    </button></li>`).join('') + '<li class="place__credit">Places © OpenStreetMap contributors</li>';
-  list.onclick = (ev) => {
-    const b = ev.target.closest('.place__item');
-    if (!b) return;
-    const p = places[Number(b.dataset.i)];
-    list.innerHTML = '';
-    msg.textContent = `Checking ${p.name}…`;
-    setPin(p.lat, p.lon, 13);
-    runCheck();
-  };
-  if (places.length === 1) list.querySelector('.place__item').click();
+  if (placeQ.value.replace(/\s+/g, ' ').trim().toLowerCase() !== key) return; // typed on since
+  options = places.map((p) => ({ ...p, type: 'place' }));
+  renderOptions(q);
+  if (places.length) placeMsg.textContent = '';
+  else if (/^\d{3,6}$/.test(q)) placeMsg.textContent = `No match for postcode ${q}. Many Nigerian postcodes are not on the map yet, so try your town or village name.`;
+  else placeMsg.textContent = `No place called "${q}" found in Nigeria. Check the spelling, or try a nearby town.`;
+}
+
+placeQ.addEventListener('input', () => {
+  const q = placeQ.value.replace(/\s+/g, ' ').trim();
+  $('place-clear').hidden = !placeQ.value;
+  clearTimeout(typing);
+  if (q.length < 2) { inflight?.abort(); sheet.classList.remove('is-loading'); showIdle(); return; }
+  const cached = answers.get(q.toLowerCase());
+  if (cached) { searchPlaces(q); return; } // instant for letters already seen
+  typing = setTimeout(() => searchPlaces(q), 250);
 });
+
+$('place-clear').addEventListener('click', () => {
+  placeQ.value = '';
+  $('place-clear').hidden = true;
+  showIdle();
+  placeQ.focus();
+});
+
+function setActive(i) {
+  const items = placeList.querySelectorAll('.opt');
+  if (!items.length) return;
+  active = (i + items.length) % items.length;
+  items.forEach((el, j) => el.setAttribute('aria-selected', String(j === active)));
+  placeQ.setAttribute('aria-activedescendant', items[active].id);
+  items[active].scrollIntoView({ block: 'nearest' });
+}
+
+placeQ.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+  else if (e.key === 'Enter') {
+    e.preventDefault();
+    const pick = active >= 0 ? active : options.findIndex((o) => o.type !== 'gps');
+    if (pick >= 0) choose(options[pick]);
+  }
+});
+
+placeList.addEventListener('click', (e) => {
+  const li = e.target.closest('.opt');
+  if (li) choose(options[Number(li.dataset.i)]);
+});
+
+function choose(o) {
+  if (!o) return;
+  closeSheet();
+  if (o.type === 'gps') { $('gps').click(); return; }
+  const { type, ...place } = o;
+  remember(place);
+  setPin(place.lat, place.lon, 13);
+  runCheck();
+}
+
 
 try {
   const last = JSON.parse(localStorage.getItem('lastPin') || 'null');
@@ -259,7 +357,6 @@ async function runCheck({ quiet = false } = {}) {
     state.ranking = rankCrops(cond, pool());
     render();
     setStatus('');
-    $('place-msg').textContent = '';
     if (!quiet) $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     console.error(err);

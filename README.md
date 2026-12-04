@@ -25,7 +25,7 @@ npm test                       # scoring, recommendation and grid tests
 ## How it works
 
 1. **Location** — GPS (`navigator.geolocation`), a town/village search, or tap/drag a pin on a Leaflet + OpenStreetMap map.
-   Search uses OpenStreetMap's Nominatim through `api/geocode.js`, following its [usage policy](https://operations.osmfoundation.org/policies/nominatim/): only when Search is pressed (no search-as-you-type), Nigeria only, answers cached (CDN 30 days, phone), at most 1 request per second, OSM credit shown. Fine for a pilot with moderate traffic; to switch provider, set `GEOCODER_URL` in Vercel to another Nominatim-compatible `/search` endpoint.
+   Search is type-ahead, like a ride-hailing app: results update as each letter is typed (towns, villages, LGAs and postcodes in Nigeria, settlements ranked first, recent places remembered). It uses [Photon](https://photon.komoot.io) (OpenStreetMap data, built for search-as-you-type; free under fair use, no availability guarantee) through `api/geocode.js`, which caches answers on the CDN for 30 days so popular prefixes never reach Photon. The app waits ~250 ms between letters and cancels stale requests. Nominatim is not used: its policy forbids search-as-you-type. Nigerian postcodes are only partly mapped in OpenStreetMap, so some postcodes find nothing. To switch provider (e.g. a self-hosted Photon), set `GEOCODER_URL` in Vercel.
 2. **Climate** — NASA POWER monthly climatology (2001–2025): rainfall and temperature. Cached on the phone.
 3. **Zone** — from annual rainfall: wet (≥1,600 mm), moderately wet (1,100–1,600), fairly dry (650–1,100), dry (<650). Picks the planting windows.
 4. **Soil** — layered fallback chain (first that answers wins; each value is labelled with its source):
