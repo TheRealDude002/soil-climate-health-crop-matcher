@@ -11,11 +11,12 @@ it stays light on basic Android phones.
 ## Run locally
 
 ```sh
-python -m http.server 5173     # or: npm run dev
+npm run dev                    # node tools/dev-server.mjs
 ```
 
-Open http://localhost:5173. Locally there is no `/api/soil` function, so soil
-comes from the built-in grid (that's fallback layer 6 working as designed).
+Open http://localhost:5173. The dev server runs the `api/` functions like Vercel
+does and reads secrets from `.env.local` (git-ignored), e.g. `PEXELS_API_KEY`.
+Without iSDAsoil credentials, soil comes from the built-in grid (fallback layer 6).
 
 ```sh
 npm test                       # scoring, recommendation and grid tests
