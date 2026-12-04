@@ -5,6 +5,7 @@ import { rankCrops, scoreCrop, rainOnsetMonth, PARAM_INFO } from './scoring.js';
 import { recommend, windowText } from './recommendations.js';
 import { loadConditions, SOURCES, SOIL_KEYS } from './data.js';
 import { loadCommon, loadExtended, searchCrops } from './extended.js';
+import { inNigeria } from './regional.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,7 +29,7 @@ let marker = null;
 
 function ensureMap() {
   if (map) { map.invalidateSize(); return; }
-  map = L.map('map').setView(state.lat != null ? [state.lat, state.lon] : NIGERIA, state.lat != null ? 13 : 6);
+  map = L.map('map').setView(state.lat != null ? [state.lat, state.lon] : NIGERIA, state.lat != null ? 11 : 6);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
   map.on('click', (e) => setPin(e.latlng.lat, e.latlng.lng));
   if (state.lat != null) placeMarker();
@@ -49,7 +50,9 @@ function setPin(lat, lon, zoom) {
   state.lon = lon;
   placeMarker();
   if (map && zoom) map.setView([lat, lon], zoom);
-  $('pin-text').textContent = 'Pin placed. Drag it or tap again if your field is somewhere else.';
+  $('pin-text').textContent = inNigeria(lat, lon)
+    ? 'Pin placed. Drag it or tap again if your field is somewhere else.'
+    : 'This pin is outside Nigeria. Results there are rough, because crop calendars and soil backups cover Nigeria only.';
   $('check').disabled = false;
   try { localStorage.setItem('lastPin', JSON.stringify([lat, lon])); } catch { /* ignore */ }
 }
@@ -93,7 +96,9 @@ $('check').addEventListener('click', runCheck);
 
 try {
   const last = JSON.parse(localStorage.getItem('lastPin') || 'null');
-  if (Array.isArray(last)) setPin(last[0], last[1]);
+  // Only reuse a saved pin inside Nigeria (a stray tap far away would open an empty map).
+  if (Array.isArray(last) && inNigeria(last[0], last[1])) setPin(last[0], last[1]);
+  else localStorage.removeItem('lastPin');
 } catch { /* ignore */ }
 
 /* ---------- Soil test form (optional, at the end of the page) ---------- */
