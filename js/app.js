@@ -256,7 +256,8 @@ placeQ.addEventListener('input', () => {
   const b = biasParams();
   const cached = answers.get(`${q.toLowerCase()}|${b.lat || ''},${b.lon || ''}`);
   if (cached) { searchPlaces(q); return; } // instant for letters already seen
-  typing = setTimeout(() => searchPlaces(q), 250);
+  // Longer pause for multi-word addresses: each one can cost several Photon calls.
+  typing = setTimeout(() => searchPlaces(q), q.split(' ').length >= 3 ? 450 : 250);
 });
 
 $('place-clear').addEventListener('click', () => {

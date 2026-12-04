@@ -111,12 +111,18 @@ function merge(lists) {
 
 const settlements = (list) => list.filter((p) => SETTLEMENT.has(p.kind)).length;
 
-export async function findPlaces(q, bias, { spellings = true } = {}) {
+/**
+ * One Photon search, plus (deep) a settlements-only search when towns and
+ * villages are crowded out, plus (spellings) local spelling swaps when nothing
+ * matches. Each costs Photon calls, so the extra steps are only used for the
+ * farmer's own words, not for the address fallbacks below.
+ */
+export async function findPlaces(q, bias, { spellings = true, deep = true } = {}) {
   const first = await photon(q, bias, 15);
-  const extra = settlements(first) < 4 ? await photon(q, bias, 10, SETTLEMENT_LAYERS) : [];
+  const extra = deep && q.length >= 4 && settlements(first) < 2 ? await photon(q, bias, 10, SETTLEMENT_LAYERS) : [];
   let places = merge([first, extra]);
   if (!places.length && spellings && q.length >= 4) {
-    for (const v of variants(q)) {
+    for (const v of variants(q).slice(0, 2)) {
       places = merge([await photon(v, bias, 10)]);
       if (places.length) break;
     }
@@ -132,8 +138,8 @@ export async function findPlaces(q, bias, { spellings = true } = {}) {
 
 // Nigerian addresses are often given as directions: "Odumosu Street off
 // Aroyewun", "Church Road by Ojuelegba", "opposite Shoprite". Photon looks for
-// every word in one place, so these find nothing. When the whole address
-// fails, the parts are searched on their own.
+// every word in one place, so these find nothing, or fuzzy-match the
+// direction word itself ("off" -> Offin). The parts are searched on their own.
 const CONNECTOR = /\s+(?:off|near|beside|opposite|behind|by|close to|after|before|beyond)\s+/i;
 const STREET_WORD = /\b(?:street|str|st|road|rd|close|avenue|ave|crescent|cres|lane|ln|way|drive|dr)\b\.?/gi;
 // "Off", "by" and "opposite" mean right next to it; 5 km allows for the
@@ -142,6 +148,8 @@ const NEAR_KM = 5;
 
 /** Drop a leading house number: "12B, Odumosu Street" -> "Odumosu Street". */
 const withoutNumber = (q) => q.replace(/^\s*(?:no\.?\s*)?\d+[a-z]?\b\s*,?\s*/i, '').trim();
+/** "Aroyewun Street" -> "Aroyewun". */
+const bareName = (s) => s.replace(STREET_WORD, ' ').replace(/\s+/g, ' ').trim();
 
 function km(a, b) {
   const rad = (d) => (d * Math.PI) / 180;
@@ -151,24 +159,42 @@ function km(a, b) {
 }
 const roundBias = (p) => ({ lat: (Math.round(p.lat * 2) / 2).toFixed(1), lon: (Math.round(p.lon * 2) / 2).toFixed(1) });
 
-/** One part of an address; if it names a street that is not mapped, also try the bare name ("Aroyewun"). */
+/**
+ * Drop fuzzy look-alikes (Fadili for "Fadeyi"): keep places whose name contains
+ * the main word searched for. If none do, the farmer may have misspelt it, so
+ * keep everything.
+ */
+function relevant(places, text) {
+  const words = bareName(text).toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+  const main = words.sort((a, b) => b.length - a.length)[0];
+  if (!main) return places;
+  const kept = places.filter((p) => p.name.toLowerCase().includes(main));
+  return kept.length ? kept : places;
+}
+
+/** One part of an address, in one Photon call, or two if it names a street ("Aroyewun Street" -> "Aroyewun"). */
 async function findPart(text, bias) {
-  const places = await findPlaces(text, bias, { spellings: false });
+  const opts = { spellings: false, deep: false };
+  const places = relevant(await findPlaces(text, bias, opts), text);
   if (places.length) return { places, used: text };
-  const bare = text.replace(STREET_WORD, ' ').replace(/\s+/g, ' ').trim();
+  const bare = bareName(text);
   if (bare.length >= 3 && bare.toLowerCase() !== text.toLowerCase()) {
-    const more = await findPlaces(bare, bias, { spellings: false });
+    const more = relevant(await findPlaces(bare, bias, opts), bare);
     if (more.length) return { places: more, used: bare };
   }
   return { places: [], used: text };
 }
 
-/** @returns { places, note } — note says what was shown instead, when the full address was not found. */
+const elsewhere = (shown) => `Showing places called "${shown}", which may be somewhere else. Pick one only if it is right, or choose on the map.`;
+
+/**
+ * @returns { places, note } — note says what was shown instead when the full
+ * address was not found. At most about 4 Photon calls per search.
+ */
 export async function search(q, bias) {
   const query = withoutNumber(q) || q;
 
-  // "X off Y": find Y, then X close to it. Done before the full search, which
-  // would fuzzy-match the direction word itself ("off" -> Offin).
+  // "X off Y": find Y, then X close to it.
   const [street, ref] = query.split(CONNECTOR).map((s) => s?.trim());
   if (street && ref && ref.length >= 3) {
     const landmark = await findPart(ref, bias);
@@ -181,31 +207,36 @@ export async function search(q, bias) {
         note: `"${street}" is not on the map yet. Showing "${landmark.used}" instead. Pick it, then move the pin to your farm.`,
       };
     }
+    // The landmark is not mapped: the street on its own, wherever it is.
+    const alone = await findPart(street, bias);
+    if (alone.places.length) {
+      return { places: alone.places, note: `"${ref}" is not on the map. ${elsewhere(alone.used)}` };
+    }
+    return { places: [], note: '' };
   }
 
-  const places = await findPlaces(query, bias);
+  // A single name: the full search, with spelling swaps unless it has a comma
+  // (an address) or names a street (tried bare below instead).
+  const parts = query.split(/\s*,\s*/).filter((p) => p.length >= 3);
+  const namesStreet = bareName(query) !== query;
+  const places = await findPlaces(query, bias, { spellings: parts.length < 2 && !namesStreet });
   if (places.length) return { places, note: '' };
 
-  // Area fallback: try the other parts on their own, the last first (addresses
-  // usually end with the area: "Odumosu Street, Mafoluku, Oshodi").
-  const parts = query.split(/\s*,\s*/).flatMap((s) => s.split(CONNECTOR)).map((s) => s.trim()).filter((s) => s.length >= 3);
-  const bare = (s) => s.replace(STREET_WORD, ' ').replace(/\s+/g, ' ').trim();
+  // Area fallback: the parts on their own, the last first (addresses usually
+  // end with the area: "Odumosu Street, Mafoluku, Oshodi"). At most two more calls.
   const tried = new Set([query.toLowerCase()]);
   const candidates = [];
   for (const part of [...parts].reverse()) {
-    for (const text of [part, bare(part)]) {
+    for (const text of [part, bareName(part)]) {
       if (text.length >= 3 && !tried.has(text.toLowerCase())) {
         tried.add(text.toLowerCase());
         candidates.push(text);
       }
     }
   }
-  // At most three more searches, to stay within Photon's fair use.
-  for (const text of candidates.slice(0, 3)) {
-    const found = await findPlaces(text, bias, { spellings: false });
-    if (found.length) {
-      return { places: found, note: `"${query}" is not on the map. Showing places called "${text}". Pick the right one, then move the pin to your farm.` };
-    }
+  for (const text of candidates.slice(0, 2)) {
+    const found = relevant(await findPlaces(text, bias, { spellings: false, deep: false }), text);
+    if (found.length) return { places: found, note: `"${query}" is not on the map. ${elsewhere(text)}` };
   }
   return { places: [], note: '' };
 }
