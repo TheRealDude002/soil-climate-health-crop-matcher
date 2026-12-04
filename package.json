@@ -8,7 +8,8 @@
     "test": "node --test tests/*.test.js",
     "dev": "node tools/dev-server.mjs",
     "build:soilgrid": "node tools/build-soil-grid.mjs",
-    "build:ecocrop": "node tools/build-ecocrop.mjs"
+    "build:ecocrop": "node tools/build-ecocrop.mjs",
+    "build:photos": "node tools/build-photos.mjs"
   },
   "devDependencies": {
     "geotiff": "^2.1.3"

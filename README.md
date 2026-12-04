@@ -75,7 +75,17 @@ Photos are looked up for whichever crops appear in a result, not stored in the r
    scientific name, or a Commons photo search when the lead image is a botanical
    drawing. Freely licensed; every photo links to its Commons page for credit.
 
-Answers are cached on the Vercel CDN for 30 days and on the phone for 30 days.
+**Common crops are pre-built.** `data/photos.json` (~30 KB, ~7 KB gzipped) holds
+the photo answers for the 11 detailed crops and the 45 common Nigerian crops, so
+the app skips the lookup and starts downloading those photos at once. Rebuild it
+with `npm run build:photos` (uses `PEXELS_API_KEY` from `.env.local`; the key is
+not written into the file). Pexels picks are only accepted when the photo's
+description names the crop and isn't a dish, jar or pot plant; a few ambiguous
+crops (plantain, rubber, sesame...) have their own search terms.
+
+Other crops' answers are cached on the Vercel CDN and on the phone for 30 days.
+The images themselves are kept by the service worker (up to 300, cache-first),
+so a photo seen once shows instantly afterwards, even offline.
 Sizes are kept small for mobile data: ~120 px list thumbnails, 500 px cards,
 ~960 px for the hero only. Crops without a photo get a coloured tile with their initial.
 

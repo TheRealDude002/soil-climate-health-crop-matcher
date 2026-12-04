@@ -1,4 +1,5 @@
-// Wikimedia Commons photo lookup, shared by the browser and api/photo.js.
+// Photo lookups, shared by the browser, api/photo.js and tools/build-photos.mjs.
+// Pexels needs a secret key, so only the server and the build script call it.
 // Uses the lead image of the Wikipedia article for the crop's scientific name
 // (falling back to its English name). pageimages only returns freely licensed files.
 
@@ -59,3 +60,45 @@ export async function wikimediaPhoto(sci, name) {
   }
   return null;
 }
+
+// Search terms for crops whose plain name finds the wrong thing on Pexels
+// (the weed "plantain", the houseplant "rubber plant", sesame-crusted dishes...).
+const PEXELS_QUERY = {
+  Plantain: 'plantain bunch tree',
+  Rubber: 'rubber tree latex tapping',
+  Sesame: 'sesame plant',
+  Shea: 'shea tree nuts',
+  Ginger: 'ginger root harvest',
+  Soybean: 'soybean plants field',
+  Sorghum: 'sorghum crop field',
+};
+// Descriptions that mean the photo is food, packaging or decor, not the crop growing.
+const PEXELS_REJECT = /\b(dish|served|plate|salmon|meal|recipe|cooked|butter|jars?|bottles?|snow|potted|wall|rubber plant|wild plantain|ornamental|smiling|portrait|posing|dress|model|conveyor)\b/i;
+
+/** Pexels search. Only takes a photo whose description names the crop (Pexels search is loose). */
+export async function pexelsPhoto(name, key) {
+  if (!key || !name) return null;
+  const query = PEXELS_QUERY[name] || `${name} plant`;
+  const url = `https://api.pexels.com/v1/search?${new URLSearchParams({ query, per_page: '15', orientation: 'landscape' })}`;
+  const res = await fetch(url, { headers: { Authorization: key }, signal: AbortSignal.timeout(6000) });
+  if (!res.ok) return null;
+  const { photos = [] } = await res.json();
+  const want = name.toLowerCase();
+  const best = photos.find((p) => {
+    const alt = (p.alt || '').toLowerCase();
+    return alt.includes(want) && !PEXELS_REJECT.test(alt);
+  });
+  if (!best) return null;
+  return {
+    hero: best.src.large,       // ~940 px wide, compressed by Pexels
+    src: best.src.medium,       // 350 px tall, for cards
+    thumb: best.src.small,      // 130 px tall, for list thumbnails
+    alt: best.alt || name,
+    credit: `${best.photographer} on Pexels`,
+    link: best.url,
+    source: 'pexels',
+  };
+}
+
+/** The name used to search for a crop's photo: "Rice (upland)" -> "Rice". */
+export const photoName = (crop) => crop.name.replace(/\s*\(.*\)/, '');

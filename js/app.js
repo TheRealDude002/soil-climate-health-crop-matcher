@@ -270,7 +270,7 @@ function card(r, i) {
     li.querySelector('.card__btn').setAttribute('aria-pressed', 'true');
     showDetail(r);
   });
-  loadPhoto(li, r.crop);
+  loadPhoto(li, r.crop, 'src', true);
   return li;
 }
 
@@ -321,9 +321,14 @@ const seen = new IntersectionObserver((entries) => {
     seen.unobserve(e.target);
     e.target._loadPhoto?.();
   }
-}, { rootMargin: '200px' });
+}, { rootMargin: '600px' });
 
-function loadPhoto(el, crop, size = 'src') {
+/**
+ * Puts the crop's photo into its slot. Cards load at once (they are swiped into
+ * view, which the observer cannot see coming); list thumbnails load as they near
+ * the screen. Photos already kept by the service worker appear without a fade.
+ */
+function loadPhoto(el, crop, size = 'src', eager = false) {
   const slot = el.querySelector('.photo');
   if (!slot) return;
   slot._loadPhoto = () => cropPhoto(crop).then((p) => {
@@ -331,10 +336,17 @@ function loadPhoto(el, crop, size = 'src') {
     const img = new Image();
     img.alt = '';
     img.decoding = 'async';
+    img.crossOrigin = 'anonymous'; // lets the service worker keep a readable copy
+    const started = performance.now();
+    img.onload = () => {
+      slot.appendChild(img);
+      if (performance.now() - started < 80) img.classList.add('is-loaded', 'is-instant');
+      else requestAnimationFrame(() => requestAnimationFrame(() => img.classList.add('is-loaded')));
+    };
     img.src = size === 'thumb' ? p.thumb : p.src;
-    img.onload = () => { slot.appendChild(img); requestAnimationFrame(() => requestAnimationFrame(() => img.classList.add('is-loaded'))); };
   });
-  seen.observe(slot);
+  if (eager) slot._loadPhoto();
+  else seen.observe(slot);
 }
 
 function loadCredit(box, crop) {
@@ -369,6 +381,7 @@ const HERO_CROPS = ['maize', 'cassava', 'yam', 'pepper', 'tomato', 'rice'];
     el.className = 'slide';
     const img = new Image();
     img.alt = '';
+    img.crossOrigin = 'anonymous';
     img.src = photo.hero || photo.src;
     el.appendChild(img);
     await new Promise((ok) => { img.onload = ok; img.onerror = ok; });

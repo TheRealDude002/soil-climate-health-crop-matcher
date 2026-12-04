@@ -2,9 +2,12 @@
 // without a connection. Soil-grid tiles are cached as they are used.
 // Climate and iSDAsoil answers are cached by the app itself (localStorage).
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL = `shell-${VERSION}`;
 const TILES = 'soilgrid-v1';
+const PHOTOS = 'photos-v1';
+const PHOTO_HOSTS = ['images.pexels.com', 'upload.wikimedia.org', 'thumb.wikimedia.org'];
+const PHOTO_MAX = 300;    // ~6 MB at most: thumbnails ~6 KB, cards ~40 KB
 const SHELL_FILES = [
   './',
   'index.html',
@@ -20,6 +23,7 @@ const SHELL_FILES = [
   'js/photos.js',
   'js/photo-sources.js',
   'data/crops-common.json',
+  'data/photos.json',
   'data/soilgrid/index.json',
   'manifest.webmanifest',
   'icon.svg',
@@ -34,7 +38,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== TILES).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== TILES && k !== PHOTOS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -55,6 +59,22 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // Crop photos: cache-first, so a photo seen once shows instantly afterwards.
+  if (PHOTO_HOSTS.includes(url.hostname)) {
+    e.respondWith(caches.open(PHOTOS).then(async (c) => {
+      const hit = await c.match(e.request, { ignoreVary: true });
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      // Only keep readable (CORS) copies; opaque ones would eat storage quota.
+      if (res.ok && res.type === 'cors') {
+        await c.put(e.request, res.clone());
+        trimPhotos(c);
+      }
+      return res;
+    }));
+    return;
+  }
+
   // App shell: network first (so updates arrive), fall back to cache offline.
   const isShell = (url.origin === location.origin && !url.pathname.startsWith('/api/')) || url.hostname === 'unpkg.com';
   if (isShell) {
@@ -68,3 +88,9 @@ self.addEventListener('fetch', (e) => {
     );
   }
 });
+
+// Drop the oldest photos once the cache holds more than PHOTO_MAX.
+async function trimPhotos(cache) {
+  const keys = await cache.keys();
+  for (const k of keys.slice(0, Math.max(0, keys.length - PHOTO_MAX))) await cache.delete(k);
+}
