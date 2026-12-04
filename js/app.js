@@ -270,7 +270,7 @@ function card(r, i) {
     li.querySelector('.card__btn').setAttribute('aria-pressed', 'true');
     showDetail(r);
   });
-  loadPhoto(li, r.crop, 'src', true);
+  loadPhoto(li, r.crop, 'src', deckSeen);
   return li;
 }
 
@@ -323,12 +323,21 @@ const seen = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: '600px' });
 
+// Deck cards load as they come near while swiping (about one card ahead).
+const deckSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    deckSeen.unobserve(e.target);
+    e.target._loadPhoto?.();
+  }
+}, { root: $('deck'), rootMargin: '0px 90% 0px 0px' });
+
 /**
- * Puts the crop's photo into its slot. Cards load at once (they are swiped into
- * view, which the observer cannot see coming); list thumbnails load as they near
- * the screen. Photos already kept by the service worker appear without a fade.
+ * Puts the crop's photo into its slot when the slot nears the screen (or, for
+ * deck cards, nears the visible part of the deck). Photos already kept by the
+ * service worker appear without a fade.
  */
-function loadPhoto(el, crop, size = 'src', eager = false) {
+function loadPhoto(el, crop, size = 'src', observer = null) {
   const slot = el.querySelector('.photo');
   if (!slot) return;
   slot._loadPhoto = () => cropPhoto(crop).then((p) => {
@@ -345,8 +354,7 @@ function loadPhoto(el, crop, size = 'src', eager = false) {
     };
     img.src = size === 'thumb' ? p.thumb : p.src;
   });
-  if (eager) slot._loadPhoto();
-  else seen.observe(slot);
+  (observer || seen).observe(slot);
 }
 
 function loadCredit(box, crop) {
@@ -359,39 +367,64 @@ function loadCredit(box, crop) {
   });
 }
 
-/* Hero: a slow crossfade through crop photos. */
-const HERO_CROPS = ['maize', 'cassava', 'yam', 'pepper', 'tomato', 'rice'];
-(async function heroSlides() {
+/* Hero: a slow crossfade through crop photos. Lazy: only the first photo loads
+   up front; each next one is fetched while the current one is showing, and the
+   rotation pauses (no downloads) while the hero is off-screen or the tab is hidden. */
+const HERO_CROPS = ['maize', 'cassava', 'yam', 'millet', 'pepper', 'tomato', 'rice'];
+(function heroSlides() {
   const box = $('slides');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const queue = [...HERO_CROPS];
   const slides = [];
   let current = -1;
-  const show = (i) => {
+  let next = null;        // Promise of the next loaded slide
+  let onScreen = true;
+
+  async function loadSlide() {
+    while (queue.length) {
+      const crop = cropById(queue.shift());
+      const photo = crop && await cropPhoto(crop);
+      if (!photo) continue;
+      const img = new Image();
+      img.alt = '';
+      img.crossOrigin = 'anonymous';
+      img.src = photo.hero || photo.src;
+      await new Promise((ok) => { img.onload = ok; img.onerror = ok; });
+      if (!img.naturalWidth) continue;
+      const el = document.createElement('div');
+      el.className = 'slide';
+      el.appendChild(img);
+      box.appendChild(el);
+      return { el, crop, photo };
+    }
+    return null;
+  }
+
+  function show(i) {
     slides.forEach((s, j) => s.el.classList.toggle('is-active', j === i));
     current = i;
-    const p = slides[i].photo;
-    $('hero-credit').innerHTML = `${esc(slides[i].crop.name)}. Photo: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.credit)}</a>`;
-  };
-  for (const id of HERO_CROPS) {
-    const crop = cropById(id);
-    if (!crop) continue;
-    const photo = await cropPhoto(crop);
-    if (!photo) continue;
-    const el = document.createElement('div');
-    el.className = 'slide';
-    const img = new Image();
-    img.alt = '';
-    img.crossOrigin = 'anonymous';
-    img.src = photo.hero || photo.src;
-    el.appendChild(img);
-    await new Promise((ok) => { img.onload = ok; img.onerror = ok; });
-    if (!img.naturalWidth) continue;
-    box.appendChild(el);
-    slides.push({ el, crop, photo });
-    if (current < 0) show(0);
-    if (reduce) break; // one still photo is enough without motion
+    const { crop, photo } = slides[i];
+    $('hero-credit').innerHTML = `${esc(crop.name)}. Photo: <a href="${esc(photo.link)}" target="_blank" rel="noopener">${esc(photo.credit)}</a>`;
+    if (!reduce && queue.length && !next) next = loadSlide(); // fetch the next one now
   }
-  if (slides.length > 1 && !reduce) setInterval(() => show((current + 1) % slides.length), 6000);
+
+  async function advance() {
+    if (!onScreen || document.hidden) return;
+    if (next) {
+      const s = await next;
+      next = null;
+      if (s) { slides.push(s); show(slides.length - 1); return; }
+    }
+    if (slides.length > 1) show((current + 1) % slides.length);
+  }
+
+  new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; }).observe($('slides').parentElement);
+  loadSlide().then((s) => {
+    if (!s) return;
+    slides.push(s);
+    show(0);
+    if (!reduce) setInterval(advance, 6000);
+  });
 })();
 
 /* ---------- Crop details ---------- */
