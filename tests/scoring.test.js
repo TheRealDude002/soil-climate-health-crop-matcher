@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trapezoid, rising, monthlyTotals, seasonClimate, rainOnsetMonth, rankCrops, scoreCrop, labelFor } from '../js/scoring.js';
+import { trapezoid, rising, monthlyTotals, seasonClimate, rainOnsetMonth, rankCrops, scoreCrop, labelFor, textureGroup, textureScore } from '../js/scoring.js';
 import { recommend } from '../js/recommendations.js';
 import { CROPS, CALENDAR, ZONES, zoneFor, cropById } from '../js/crops.js';
 import { decode, sampleTile } from '../js/soilgrid.js';
@@ -139,4 +139,37 @@ test('acidic but survivable pH caps at Moderate, not Low (lime can fix it)', () 
   assert.equal(rainfed.cap.reason, 'needs-lime');
   assert.equal(rainfed.label, 'Moderate');
   assert.ok(recommend(rainfed).some((r) => r.key === 'ph' && /lime/i.test(r.text)));
+});
+
+test('USDA texture classes group into sandy, loamy and clay soils', () => {
+  assert.equal(textureGroup('Loamy sand'), 'light');
+  assert.equal(textureGroup('Sandy clay loam'), 'medium');
+  assert.equal(textureGroup('Clay'), 'heavy');
+  assert.equal(textureGroup('Unknown'), null);
+  const need = { opt: ['medium'], ok: ['medium', 'light'] };
+  assert.equal(textureScore('Loam', need), 1);
+  assert.equal(textureScore('Sandy loam', need), 0.7);
+  assert.equal(textureScore('Clay', need), 0.4);
+});
+
+test('without land data, scores are unchanged', () => {
+  const before = scoreCrop(cropById('yam'), ibadan()).rainfed;
+  const after = scoreCrop(cropById('yam'), { ...ibadan(), site: { stones: 3 } }).rainfed;
+  assert.equal(after.composite, before.composite);
+  assert.equal(after.params.find((p) => p.key === 'depth').status, 'missing');
+});
+
+test('rock too close to the surface caps a root crop at Low', () => {
+  const { rainfed } = scoreCrop(cropById('yam'), { ...ibadan(), site: { texture: 'Loam', depth: 30 } });
+  assert.deepEqual(rainfed.cap, { reason: 'hard-fail', key: 'depth' });
+  assert.equal(rainfed.label, 'Low');
+  assert.ok(recommend(rainfed).some((r) => r.key === 'depth' && r.kind === 'limit'));
+});
+
+test('clay soil lowers groundnut and gives drainage advice, but does not cap it', () => {
+  const loam = scoreCrop(cropById('groundnut'), { ...ibadan(), site: { texture: 'Loam', depth: 150 } }).rainfed;
+  const clay = scoreCrop(cropById('groundnut'), { ...ibadan(), site: { texture: 'Clay', depth: 150 } }).rainfed;
+  assert.ok(clay.composite < loam.composite);
+  assert.equal(clay.cap, null);
+  assert.ok(recommend(clay).some((r) => r.key === 'texture' && /ridges/.test(r.text)));
 });

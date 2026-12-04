@@ -3,11 +3,14 @@
 
 import { CROPS, CALENDAR } from './crops.js';
 
-export const WEIGHTS = { ph: 0.22, rain: 0.22, temp: 0.22, n: 0.12, oc: 0.12, p: 0.05, k: 0.05 };
+export const WEIGHTS = { ph: 0.22, rain: 0.22, temp: 0.22, n: 0.12, oc: 0.12, p: 0.05, k: 0.05, depth: 0.08, texture: 0.08 };
 
 // Factors a farmer cannot realistically fix with inputs. pH can be corrected
 // with lime, but slowly and at cost, so the PRD treats it as a hard limit.
 export const NON_FIXABLE = ['ph', 'rain', 'temp'];
+// The land itself: no input changes how deep the soil is or how sandy it is.
+// Rock too close to the surface for a crop's roots caps it at Low.
+export const LAND_KEYS = ['depth', 'texture'];
 
 export const PARAM_INFO = {
   ph: { label: 'Soil pH', unit: '', digits: 1 },
@@ -17,7 +20,29 @@ export const PARAM_INFO = {
   k: { label: 'Potassium', unit: 'mg/kg', digits: 0 },
   rain: { label: 'Rain in season', unit: 'mm', digits: 0 },
   temp: { label: 'Temperature', unit: '°C', digits: 1 },
+  depth: { label: 'Soil depth', unit: 'cm', digits: 0 },
+  texture: { label: 'Soil type', unit: '', digits: 0 },
 };
+
+// USDA texture classes (iSDAsoil) grouped the way FAO EcoCrop describes soils.
+const TEXTURE_GROUP = {
+  sand: 'light', 'loamy sand': 'light', 'sandy loam': 'light',
+  loam: 'medium', 'silt loam': 'medium', silt: 'medium', 'sandy clay loam': 'medium',
+  'clay loam': 'medium', 'silty clay loam': 'medium',
+  clay: 'heavy', 'silty clay': 'heavy', 'sandy clay': 'heavy',
+};
+export const TEXTURE_WORD = { light: 'sandy', medium: 'loamy', heavy: 'clay' };
+export function textureGroup(usdaClass) {
+  return TEXTURE_GROUP[String(usdaClass || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim()] || null;
+}
+
+/** 1 on the crop's best soils, 0.7 on soils it tolerates, 0.4 otherwise. */
+export function textureScore(usdaClass, need) {
+  const g = textureGroup(usdaClass);
+  if (!g || !need) return null;
+  if (need.opt.includes(g)) return 1;
+  return need.ok.includes(g) ? 0.7 : 0.4;
+}
 
 export const HIGH = 0.75;
 export const MODERATE = 0.5;
@@ -83,6 +108,8 @@ function evaluateWindow(crop, window, cond) {
   const soil = cond.soil || {};
   const values = {
     ph: soil.ph, n: soil.n, oc: soil.oc, p: soil.p, k: soil.k,
+    depth: cond.site?.depth ?? null,
+    texture: cond.site?.texture ?? null,
     temp: season.temp,
     rain: window.irrigated ? null
       : crop.rainBasis === 'annual' ? cond.climate.rainMm.reduce((a, b) => a + b, 0)
@@ -96,14 +123,17 @@ function evaluateWindow(crop, window, cond) {
     const value = values[key];
     if (!range) {
       // Crop has no requirement for this factor (e.g. EcoCrop entry without pH).
-      params.push({ key, value, score: null, status: 'norange', range: null, ideal: [null, null], fixable: !NON_FIXABLE.includes(key) });
+      params.push({ key, value, score: null, status: 'norange', range: null, ideal: [null, null], fixable: !NON_FIXABLE.includes(key) && !LAND_KEYS.includes(key) });
       continue;
     }
-    const isRange = range.length === 4;
-    const score = value == null ? null : isRange ? trapezoid(value, range) : rising(value, range);
+    const isRange = Array.isArray(range) && range.length === 4;
+    const score = value == null ? null
+      : key === 'texture' ? textureScore(value, range)
+      : isRange ? trapezoid(value, range) : rising(value, range);
     let status = 'missing';
     if (score != null) {
       if (score >= 1) status = 'ok';
+      else if (key === 'texture') status = 'other';
       else if (isRange && value > range[2]) status = 'high';
       else status = 'low';
       wSum += WEIGHTS[key];
@@ -113,8 +143,8 @@ function evaluateWindow(crop, window, cond) {
     }
     params.push({
       key, value, score, status, range,
-      ideal: isRange ? [range[1], range[2]] : [range[1], null],
-      fixable: !NON_FIXABLE.includes(key),
+      ideal: key === 'texture' ? [null, null] : isRange ? [range[1], range[2]] : [range[1], null],
+      fixable: !NON_FIXABLE.includes(key) && !LAND_KEYS.includes(key),
     });
   }
   const composite = wSum > 0 ? sSum / wSum : 0;
@@ -125,6 +155,8 @@ function evaluateWindow(crop, window, cond) {
     if (p.score === 0) { cap = { reason: 'hard-fail', key }; break; }
     if (CLIMATE.includes(key) && p.score != null && p.score < UNFIXABLE_FLOOR && !cap) cap = { reason: 'below-floor', key };
   }
+  const depthParam = params.find((x) => x.key === 'depth');
+  if (!cap && depthParam.score === 0) cap = { reason: 'hard-fail', key: 'depth' };
   if (cap) label = 'Low';
   // pH poor but survivable: correctable with lime, so cap at Moderate instead.
   const phParam = params.find((x) => x.key === 'ph');

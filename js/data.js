@@ -10,6 +10,10 @@
 //   7. Regional averages             (rough zone values)
 //   8. Climate only                  (no soil values)
 // Layers 3–5 are handled by the server function; it reports which one answered.
+//
+// The land itself (texture, stones, depth to rock, slope) comes only from
+// iSDAsoil, saved on the phone like the soil values. Without it, crops are
+// scored without those factors.
 
 import { gridSoil } from './soilgrid.js';
 import { regionalSoil } from './regional.js';
@@ -91,11 +95,14 @@ export async function fetchClimate(lat, lon) {
 function soilKey(lat, lon) {
   return `soil:${lat.toFixed(4)},${lon.toFixed(4)}`;
 }
+function siteKey(lat, lon) {
+  return `site:${lat.toFixed(4)},${lon.toFixed(4)}`;
+}
 
 /** Asks the server function (layers 3–5). Returns { values, source } or null. */
 async function fetchIsda(lat, lon) {
   try {
-    const json = await fetchJson(`/api/soil?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, 15000);
+    const json = await fetchJson(`/api/soil?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&v=2`, 15000);
     if (!json || !json.values) return null;
     return json;
   } catch {
@@ -106,7 +113,7 @@ async function fetchIsda(lat, lon) {
 /**
  * Resolves soil values through the fallback chain.
  * @param manual  farmer's soil test { ph, n, oc, p, k } (any may be null), or null
- * @returns { values, sources: { ph: 'isda-live', ... }, primary }
+ * @returns { values, sources: { ph: 'isda-live', ... }, primary, site }
  */
 export async function getSoil(lat, lon, zone, manual = null) {
   const values = {};
@@ -122,20 +129,27 @@ export async function getSoil(lat, lon, zone, manual = null) {
   };
   const done = () => SOIL_KEYS.every((k) => values[k] != null);
 
+  let site = cacheGet(siteKey(lat, lon), SOIL_TTL);
   fill(manual, 'test');
   if (!done()) fill(cacheGet(soilKey(lat, lon), SOIL_TTL), 'device');
-  if (!done()) {
+  // Ask the server when soil values are still missing, or for the land values
+  // (still wanted when the farmer typed in a lab test).
+  if (!done() || !site) {
     const isda = await fetchIsda(lat, lon);
     if (isda) {
       fill(isda.values, isda.source);
       cacheSet(soilKey(lat, lon), isda.values);
+      if (isda.site && Object.values(isda.site).some((v) => v != null)) {
+        site = isda.site;
+        cacheSet(siteKey(lat, lon), site);
+      }
     }
   }
   if (!done()) fill(await gridSoil(lat, lon).catch(() => null), 'grid');
   if (!done()) fill(regionalSoil(lat, lon, zone), 'regional');
 
   const used = [...new Set(Object.values(sources))].sort((a, b) => SOURCES[a].rank - SOURCES[b].rank);
-  return { values, sources, used, primary: used[0] || null };
+  return { values, sources, used, primary: used[0] || null, site: site || null };
 }
 
 /** Everything needed to score crops at a location. */
@@ -143,5 +157,5 @@ export async function loadConditions(lat, lon, manual = null) {
   const climate = await fetchClimate(lat, lon);
   const zone = zoneFor(climate.annualRain);
   const soil = await getSoil(lat, lon, zone, manual);
-  return { lat, lon, climate, zone, soil: soil.values, soilInfo: soil };
+  return { lat, lon, climate, zone, soil: soil.values, soilInfo: soil, site: soil.site };
 }

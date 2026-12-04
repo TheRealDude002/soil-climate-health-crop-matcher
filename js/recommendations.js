@@ -4,7 +4,7 @@
 // be checked with a local extension officer before use.
 
 import { cropById, MONTHS_LONG } from './crops.js';
-import { GAP, PARAM_INFO } from './scoring.js';
+import { GAP, PARAM_INFO, TEXTURE_WORD, textureGroup } from './scoring.js';
 
 const fmt = (key, v) => (v == null ? '—' : Number(v).toFixed(PARAM_INFO[key].digits));
 
@@ -105,6 +105,30 @@ export function recommend(result, ranked = []) {
       key: 'temp', kind: 'limit', title: hot ? 'Too hot for this crop' : 'Too cool for this crop',
       text: `Average temperature over the season is about ${fmt('temp', temp.value)} °C; ${crop.name.toLowerCase()} does best from ${temp.ideal[0]} to ${temp.ideal[1]} °C. Fertiliser cannot fix this.${better.length ? ` Better choices here: ${better.join(', ')}.` : ''}`,
     });
+  }
+
+  const depth = p.depth;
+  if (depth && depth.score != null && depth.score < GAP) {
+    const roots = crop.group === 'roots' ? 'Tubers need loose soil to swell, so' : 'Roots need room, so';
+    recs.push({
+      key: 'depth', kind: depth.score === 0 ? 'limit' : 'fix', title: 'Shallow soil',
+      text: `Rock or a hard layer is about ${fmt('depth', depth.value)} cm down; ${crop.name.toLowerCase()} does best with at least ${depth.ideal[0]} cm of soil. ${roots} plant on big mounds or ridges to give them more topsoil, or choose a shallow-rooted crop.`,
+    });
+  }
+
+  const tex = p.texture;
+  if (tex && tex.score != null && tex.score < GAP) {
+    const have = textureGroup(tex.value);
+    const want = tex.range.opt.map((g) => TEXTURE_WORD[g]).join(' or ');
+    const name = String(tex.value).toLowerCase();
+    // "clay" -> "clay soil"; "sandy loam" -> "sandy loam, a sandy soil"
+    const soil = (word) => (name === word || name === 'sand' ? `${name} soil` : `${name}, a ${word} soil`);
+    const text = have === 'light'
+      ? `This is ${soil('sandy')}; ${crop.name.toLowerCase()} does best on ${want} soil. Sandy soil dries out fast and loses fertiliser in heavy rain: work in manure or compost, mulch, and split fertiliser into two or three smaller doses.`
+      : have === 'heavy'
+        ? `This is ${soil('clay')}; ${crop.name.toLowerCase()} does best on ${want} soil. Clay holds water and can stay soggy: plant on ridges or mounds so roots don't sit in water, add organic matter, and avoid working the soil when it is wet.`
+        : `This is ${soil('loamy')}; ${crop.name.toLowerCase()} does best on ${want} soil. It can still grow here with good management.`;
+    recs.push({ key: 'texture', kind: 'fix', title: have === 'light' ? 'Sandy soil' : have === 'heavy' ? 'Heavy clay soil' : 'Soil type', text });
   }
 
   if (result.soilMissing.length === 5) {

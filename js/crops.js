@@ -88,6 +88,37 @@ export const CROPS = [
   },
 ];
 
+// The land each crop needs, matched against iSDAsoil's depth-to-rock and
+// texture maps.
+//   depth    [cm below which the crop fails, cm at which roots have enough soil]
+//   texture  { opt: best soils, ok: tolerated }: light = sandy, medium = loamy,
+//            heavy = clay
+// From FAO EcoCrop's depth and texture classes (same rules as the extended
+// crops, see tools/build-ecocrop.mjs), except where noted.
+const LIGHT = 'light';
+const MEDIUM = 'medium';
+const HEAVY = 'heavy';
+const ALL = [LIGHT, MEDIUM, HEAVY];
+const LAND = {
+  // EcoCrop has no texture for maize; FAO: best on well-drained loams.
+  maize: { depth: [20, 50], texture: { opt: [MEDIUM], ok: ALL } },
+  cassava: { depth: [30, 50], texture: { opt: [MEDIUM, LIGHT], ok: ALL } },
+  // EcoCrop's rice entry is paddy rice; upland rice needs soil that holds water.
+  rice: { depth: [20, 50], texture: { opt: [MEDIUM, HEAVY], ok: ALL } },
+  wheat: { depth: [20, 50], texture: { opt: [MEDIUM], ok: [MEDIUM, HEAVY] } },
+  sorghum: { depth: [30, 50], texture: { opt: [HEAVY, MEDIUM], ok: ALL } },
+  cowpea: { depth: [20, 50], texture: { opt: [MEDIUM, LIGHT], ok: ALL } },
+  // IITA: deep, loose, well-drained loams (EcoCrop lists heavy soils as best,
+  // which does not match yam growing in Nigeria).
+  yam: { depth: [50, 100], texture: { opt: [MEDIUM, LIGHT], ok: ALL } },
+  tomato: { depth: [12, 20], texture: { opt: [MEDIUM], ok: ALL } },
+  pepper: { depth: [30, 50], texture: { opt: [MEDIUM], ok: [MEDIUM, LIGHT] } },
+  // Pods form underground: loose sandy loams are best, clay makes lifting hard.
+  groundnut: { depth: [30, 50], texture: { opt: [LIGHT, MEDIUM], ok: [LIGHT, MEDIUM] } },
+  millet: { depth: [50, 100], texture: { opt: [MEDIUM, LIGHT], ok: [MEDIUM, LIGHT] } },
+};
+for (const crop of CROPS) Object.assign(crop, LAND[crop.id]);
+
 // Rainfall zones, decided from long-term annual rainfall (NASA POWER). Named
 // by rainfall, not geography: e.g. POWER under-reports rain on the Jos
 // plateau, so a geographic name ("Sudan savanna") would be wrong there.

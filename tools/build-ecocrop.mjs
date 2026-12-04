@@ -98,6 +98,36 @@ const range4 = (r, a, b, c, d) => {
   if (v[2] === v[3]) v[3] = v[2] + 0.001;
   return v;
 };
+// Soil depth classes -> the depth (cm) at which roots have enough soil.
+// "Deep" (>150 cm) counts as 100 cm: most field-crop roots are in the top metre,
+// and iSDAsoil's depth-to-rock map stops at 200 cm.
+const DEPTH_CM = { 'very shallow': 0, shallow: 20, medium: 50, deep: 100 };
+const depthClass = (v) => {
+  const m = String(v || '').match(/^(very shallow|shallow|medium|deep)/);
+  return m ? DEPTH_CM[m[1]] : null;
+};
+/** [depth below which the crop fails, depth at which it is fully happy], in cm. */
+function depthRange(r) {
+  const opt = depthClass(r.DEP);
+  const abs = depthClass(r.DEPR);
+  if (opt == null && abs == null) return null;
+  const want = opt ?? abs;
+  const min = Math.min(abs ?? want, want);
+  if (want === 0) return null; // grows in any depth
+  return [min === want ? Math.round(want * 0.6) : min, want];
+}
+/** Soil textures: { opt: best, ok: tolerated }, each of light (sandy) / medium (loamy) / heavy (clay). */
+function textureRange(r) {
+  const list = (v) => {
+    const parts = String(v || '').split(',').map((s) => s.trim());
+    if (parts.includes('wide')) return ['light', 'medium', 'heavy'];
+    return parts.filter((p) => ['light', 'medium', 'heavy'].includes(p));
+  };
+  const opt = list(r.TEXT);
+  const ok = [...new Set([...opt, ...list(r.TEXTR)])];
+  return opt.length ? { opt, ok } : null;
+}
+
 const species = (sci) => sci.split(/\s+/).slice(0, 2).join(' ');
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -176,6 +206,8 @@ for (const r of rows) {
     temp: temp.map((v) => +v.toFixed(3)),
     rain: rain.map((v) => +v.toFixed(3)),
     ...(ph ? { ph: ph.map((v) => +v.toFixed(3)) } : {}),
+    ...(depthRange(r) ? { depth: depthRange(r) } : {}),
+    ...(textureRange(r) ? { texture: textureRange(r) } : {}),
     fer: ['low', 'moderate', 'high'].includes(r.FER.split(',')[0].trim()) ? r.FER.split(',')[0].trim() : 'moderate',
     ...(ng ? { common: true } : {}),
     ...(/grown on large scale/.test(r.PLAT) ? { major: true } : {}),

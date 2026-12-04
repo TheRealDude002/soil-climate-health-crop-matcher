@@ -44,9 +44,10 @@ npm test                       # scoring, recommendation and grid tests
 5. **Scoring** (`js/scoring.js`) — rule-based, not ML:
    - Trapezoid score 0–1 per factor against the crop's ranges (`js/crops.js`). Nutrients are one-sided.
    - Rainfall and temperature are measured over the crop's actual growing cycle from its planting month; the best planting window is chosen.
-   - Weighted average: pH, rain, temperature 0.22 each; nitrogen, organic carbon 0.12; phosphorus, potassium 0.05. Missing factors are left out and the weights re-normalised.
+   - Weighted average: pH, rain, temperature 0.22 each; nitrogen, organic carbon 0.12; phosphorus, potassium 0.05; soil depth and soil type 0.08 each. Missing factors are left out and the weights re-normalised.
+   - **The land** (from iSDAsoil only): depth to rock is scored against each crop's FAO EcoCrop depth class, and the USDA texture class (sandy / loamy / clay) against the soils the crop prefers. Stones and slope are shown in "About your farm" with advice, but not scored.
    - High ≥ 0.75, Moderate ≥ 0.5, Low below.
-   - **Caps:** rain or temperature scoring 0 or below 0.5 → Low (cannot be fixed). pH scoring 0 → Low; pH below 0.5 → at most Moderate (lime can correct it).
+   - **Caps:** rain or temperature scoring 0 or below 0.5 → Low (cannot be fixed). pH scoring 0 → Low; pH below 0.5 → at most Moderate (lime can correct it). Rock too shallow for the crop's roots (depth scoring 0) → Low.
    - Dry-season irrigated crops are listed separately ("Dry season, with irrigation"), with rainfall not scored.
 6. **Crops** — two levels:
    - **Detailed (11)**, in `js/crops.js`: hand-set ranges, Nigerian planting calendars per zone, crop-specific fertiliser advice.

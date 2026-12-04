@@ -1,7 +1,7 @@
 // UI wiring: location (GPS or map), ranked crops, search, irrigation, farm details, soil test.
 
 import { ZONES, MONTHS, MONTHS_LONG, registerCrops, allCrops, cropById } from './crops.js';
-import { rankCrops, scoreCrop, rainOnsetMonth, PARAM_INFO } from './scoring.js';
+import { rankCrops, scoreCrop, rainOnsetMonth, PARAM_INFO, TEXTURE_WORD, textureGroup } from './scoring.js';
 import { recommend, windowText } from './recommendations.js';
 import { loadConditions, SOURCES, SOIL_KEYS } from './data.js';
 import { loadCommon, loadExtended, searchCrops } from './extended.js';
@@ -10,7 +10,7 @@ import { cropPhoto } from './photos.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (key, v) => (v == null ? '—' : Number(v).toFixed(PARAM_INFO[key].digits));
+const fmt = (key, v) => (v == null ? '—' : typeof v === 'string' ? v : Number(v).toFixed(PARAM_INFO[key].digits));
 const PAGE = 10;
 
 const state = { lat: null, lon: null, cond: null, manual: null, ranking: null, shown: 10 };
@@ -30,7 +30,7 @@ let marker = null;
 function ensureMap() {
   if (map) { map.invalidateSize(); return; }
   map = L.map('map').setView(state.lat != null ? [state.lat, state.lon] : NIGERIA, state.lat != null ? 11 : 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
   map.on('click', (e) => setPin(e.latlng.lat, e.latlng.lng));
   if (state.lat != null) placeMarker();
 }
@@ -638,6 +638,7 @@ const FIT = (p) => {
 
 function needText(p) {
   if (!p.range) return 'no figure for this crop';
+  if (p.key === 'texture') return `best on ${p.range.opt.map((g) => TEXTURE_WORD[g]).join(' or ')} soil`;
   const d = PARAM_INFO[p.key].digits;
   const u = PARAM_INFO[p.key].unit ? ` ${PARAM_INFO[p.key].unit}` : '';
   if (p.ideal[1] == null) return `needs ${p.ideal[0]}+${u}`;
@@ -653,6 +654,7 @@ function factorLabel(r, key) {
 function capText(r) {
   if (!r.cap) return '';
   if (r.cap.reason === 'needs-lime') return 'The soil is too acidic or alkaline for this crop until it is corrected.';
+  if (r.cap.key === 'depth') return 'Rock is too close to the surface for this crop\'s roots.';
   const what = factorLabel(r, r.cap.key).toLowerCase();
   return r.cap.reason === 'hard-fail'
     ? `The ${what} is outside what this crop can survive.`
@@ -735,6 +737,33 @@ const SOIL_STATUS = {
 };
 const SOIL_SHORT = { ph: 'pH', n: 'Nitrogen', oc: 'Organic carbon', p: 'Phosphorus', k: 'Potassium' };
 
+// The land itself, from iSDAsoil: what it is like to work and what it suits.
+const LAND = [
+  ['texture', 'Soil type', (v) => {
+    const g = textureGroup(v);
+    return [`${v}${g ? ` (${TEXTURE_WORD[g]})` : ''}`, g === 'medium' ? ['Good', 'ok'] : g ? [g === 'light' ? 'Sandy' : 'Clay', 'warn'] : ['—', 'none']];
+  }],
+  ['depth', 'Soil depth to rock', (v) => [`${v >= 200 ? '200+' : Math.round(v)} cm`, v < 20 ? ['Very shallow', 'bad'] : v < 50 ? ['Shallow', 'warn'] : ['Deep', 'ok']]],
+  ['stones', 'Stones', (v) => [`${Math.round(v)}%`, v > 35 ? ['Very stony', 'bad'] : v > 15 ? ['Stony', 'warn'] : ['Few', 'ok']]],
+  ['slope', 'Slope', (v) => [`${v.toFixed(1)}°`, v > 15 ? ['Steep', 'bad'] : v > 5 ? ['Sloping', 'warn'] : ['Flat', 'ok']]],
+];
+
+function landHtml(site) {
+  if (!site) return '';
+  const rows = LAND.filter(([k]) => site[k] != null).map(([k, name, rate]) => {
+    const [val, [word, tone]] = rate(site[k]);
+    return `<li><span>${name}</span><span class="soil__v">${esc(val)}</span><span class="fit fit--${tone}">${word}</span></li>`;
+  });
+  if (!rows.length) return '';
+  const notes = [];
+  if (site.slope > 5) notes.push('On sloping land, make ridges across the slope (not up and down it) so rain does not wash the soil away.');
+  if (site.stones > 15) notes.push('Stones get in the way of roots and tubers: clear them from mounds and ridges.');
+  return `
+    <h3>The land</h3>
+    <ul class="soil">${rows.join('')}</ul>
+    <p class="hint">${notes.map(esc).join(' ')}${notes.length ? ' ' : ''}From iSDAsoil maps, not a check of your field.</p>`;
+}
+
 function renderFarm() {
   const { climate, zone, soil, soilInfo } = state.cond;
   const onset = rainOnsetMonth(climate.rainMm);
@@ -776,7 +805,8 @@ function renderFarm() {
     <p class="hint">${esc(ZONES[zone].name)}</p>
     <h3>Topsoil</h3>
     <ul class="soil">${soilRows}</ul>
-    <p class="hint">${esc(sourceText)}</p>`;
+    <p class="hint">${esc(sourceText)}</p>
+    ${landHtml(state.cond.site)}`;
 }
 
 /* ---------- Check another crop ---------- */
