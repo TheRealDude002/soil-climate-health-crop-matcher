@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Crop Match — what grows best on your land</title>
-  <meta name="description" content="Pick your farm on the map and see which crops suit its soil and climate, what to fix, and when to plant.">
-  <meta name="theme-color" content="#23395B">
+  <title>Crop Match — what should I plant here?</title>
+  <meta name="description" content="Find out which crops grow well on your farm, when to plant them, and what to fix.">
+  <meta name="theme-color" content="#1F3A5F">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -16,83 +16,75 @@
   <header class="band">
     <div class="band__inner">
       <h1>Crop Match</h1>
-      <p>See what grows best on your land, what to fix, and when to plant.</p>
+      <p>What should I plant here?</p>
     </div>
   </header>
 
   <main class="page">
-    <section class="step" aria-labelledby="where-h">
-      <h2 id="where-h">Where is your farm?</h2>
-      <button id="gps" class="btn btn--primary" type="button">Use my location</button>
-      <div id="map" class="map" role="application" aria-label="Map. Tap to place the pin on your farm."></div>
-      <p id="pin-text" class="hint">Or tap the map to place the pin on your farm.</p>
-
-      <details id="soiltest" class="soiltest">
-        <summary>I have a soil test</summary>
-        <p class="hint">Copy the numbers from your lab report. Leave a box empty if it's not on the report.</p>
-        <form id="soil-form" class="soil-form" novalidate>
-          <label>pH (in water)
-            <input name="ph" inputmode="decimal" autocomplete="off" placeholder="e.g. 6.2">
-          </label>
-          <label>Total nitrogen <span class="unit">%</span>
-            <input name="n" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.12">
-          </label>
-          <label>Organic carbon <span class="unit">%</span>
-            <input name="oc" inputmode="decimal" autocomplete="off" placeholder="e.g. 1.1">
-          </label>
-          <label>Available phosphorus <span class="unit">mg/kg (ppm)</span>
-            <input name="p" inputmode="decimal" autocomplete="off" placeholder="e.g. 12">
-          </label>
-          <label>Exchangeable potassium <span class="unit">cmol/kg</span>
-            <input name="k" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.25">
-          </label>
-          <div class="soil-form__actions">
-            <button type="button" id="soil-clear" class="btn btn--quiet">Clear soil test</button>
-          </div>
-          <p id="soil-form-msg" class="form-msg" role="status"></p>
-        </form>
-      </details>
-
-      <button id="check" class="btn btn--go" type="button" disabled>Check this farm</button>
+    <section class="start" aria-label="Your farm's location">
+      <button id="gps" class="btn btn--go" type="button">Use my location</button>
+      <button id="map-toggle" class="link" type="button" aria-expanded="false" aria-controls="map-wrap">Choose on the map instead</button>
+      <div id="map-wrap" hidden>
+        <div id="map" class="map" role="application" aria-label="Map. Tap where your farm is."></div>
+        <p id="pin-text" class="hint">Tap the map where your farm is.</p>
+        <button id="check" class="btn btn--go" type="button" disabled>Check this spot</button>
+      </div>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
 
-    <section id="results" class="results" hidden aria-labelledby="results-h">
-      <h2 id="results-h" class="visually-hidden">Results</h2>
-      <div id="year" class="year"></div>
+    <section id="results" class="results" hidden>
+      <h2 id="best-h">Best crops for your farm</h2>
+      <p id="lede" class="lede"></p>
+      <ol id="ranked" class="picks" aria-labelledby="best-h"></ol>
+      <button id="show-more" class="btn btn--outline" type="button" hidden>See more crops</button>
 
-      <div class="tabs" role="tablist" aria-label="Result views">
-        <button role="tab" id="tab-best" aria-selected="true" aria-controls="panel-best">Best crops here</button>
-        <button role="tab" id="tab-one" aria-selected="false" aria-controls="panel-one" tabindex="-1">Find a crop</button>
+      <h2 class="h-sec" id="find-h">Check another crop</h2>
+      <input id="crop-search" class="find__input" type="search" autocomplete="off" aria-labelledby="find-h"
+             placeholder="Type a crop, e.g. cocoa, ewa, masara" aria-describedby="find-msg" aria-controls="find-list">
+      <p id="find-msg" class="hint" role="status"></p>
+      <ul id="find-list" class="find__list"></ul>
+      <ol id="one-result" class="picks"></ol>
+
+      <div id="dry" hidden>
+        <h2 class="h-sec" id="dry-h">Dry season, with irrigation</h2>
+        <p class="hint">Only if you have a reliable water source after the rains end.</p>
+        <ol id="irrigated" class="picks" aria-labelledby="dry-h"></ol>
       </div>
 
-      <div id="panel-best" role="tabpanel" aria-labelledby="tab-best">
-        <div id="groups" class="groups" role="group" aria-label="Show crops of one kind"></div>
-        <ol id="ranked" class="rows"></ol>
-        <div class="more">
-          <button id="show-more" class="btn btn--quiet" type="button" hidden>Show 10 more</button>
-          <button id="rank-more" class="btn btn--outline" type="button">Rank more crops</button>
-          <p id="more-msg" class="hint" role="status"></p>
-        </div>
-        <h3 class="sub">If you can irrigate (dry season)</h3>
-        <p class="hint">Planted after the rains end. Only worth it with a reliable water source.</p>
-        <ol id="irrigated" class="rows"></ol>
-      </div>
+      <section id="farm" class="farm" aria-labelledby="farm-h">
+        <h2 id="farm-h">About your farm</h2>
+        <div id="farm-body"></div>
 
-      <div id="panel-one" role="tabpanel" aria-labelledby="tab-one" hidden>
-        <label class="find" for="crop-search">Which crop do you want to grow?</label>
-        <input id="crop-search" class="find__input" type="search" autocomplete="off"
-               placeholder="Type a name, e.g. cocoa, ewa, masara" aria-describedby="find-msg" aria-controls="find-list">
-        <p id="find-msg" class="hint" role="status">Search over 1,000 crops by English, Yoruba, Hausa, Igbo or scientific name.</p>
-        <ul id="find-list" class="find__list"></ul>
-        <div id="one-result"></div>
-      </div>
+        <details id="soiltest" class="soiltest">
+          <summary>Have a lab soil test? Use your own numbers</summary>
+          <p class="hint">Copy the numbers from your lab report. Leave a box empty if it's not on the report.</p>
+          <form id="soil-form" class="soil-form" novalidate>
+            <label>pH (in water)
+              <input name="ph" inputmode="decimal" autocomplete="off" placeholder="e.g. 6.2">
+            </label>
+            <label>Total nitrogen <span class="unit">%</span>
+              <input name="n" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.12">
+            </label>
+            <label>Organic carbon <span class="unit">%</span>
+              <input name="oc" inputmode="decimal" autocomplete="off" placeholder="e.g. 1.1">
+            </label>
+            <label>Available phosphorus <span class="unit">mg/kg (ppm)</span>
+              <input name="p" inputmode="decimal" autocomplete="off" placeholder="e.g. 12">
+            </label>
+            <label>Exchangeable potassium <span class="unit">cmol/kg</span>
+              <input name="k" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.25">
+            </label>
+            <button type="button" id="soil-clear" class="link">Clear soil test</button>
+            <p id="soil-form-msg" class="form-msg" role="status"></p>
+          </form>
+        </details>
+      </section>
     </section>
   </main>
 
   <footer class="foot">
-    <p><strong>How sure is this?</strong> Soil values are modelled estimates, not a lab test of your field. Crop needs are starting values from FAO and IITA guides; crops marked "general estimate" use broad species ranges from the FAO EcoCrop database. Scores are agronomic estimates, not yield predictions. Check big decisions with an extension officer.</p>
-    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop ranges from <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+    <p>These are estimates from soil and climate maps, not a test of your field. Check big decisions with an extension officer.</p>
+    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop needs from FAO and IITA guides and <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

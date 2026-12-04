@@ -1,8 +1,9 @@
 # Crop Match — soil & climate crop suitability
 
-A free mobile-web tool for Nigerian smallholder farmers. Pick your farm on the
-map (or use GPS) and see which crops suit its soil and climate, what to fix,
-and when to plant. See the PRD: [`Crop Suitability & Planting Recommendation Model — PRD.md`](./Crop%20Suitability%20&%20Planting%20Recommendation%20Model%20—%20PRD.md).
+A free mobile-web tool for Nigerian smallholder farmers. Tap "Use my location"
+(or choose on the map) and see which crops suit the farm, when to plant them
+and what to fix. Farm details (rain, pH, nutrients) and an optional lab
+soil-test form sit at the end of the page. See the PRD: [`Crop Suitability & Planting Recommendation Model — PRD.md`](./Crop%20Suitability%20&%20Planting%20Recommendation%20Model%20—%20PRD.md).
 
 No build step, no framework, no paid services. Plain HTML/CSS/ES modules so
 it stays light on basic Android phones.
@@ -44,11 +45,11 @@ npm test                       # scoring, recommendation and grid tests
    - Weighted average: pH, rain, temperature 0.22 each; nitrogen, organic carbon 0.12; phosphorus, potassium 0.05. Missing factors are left out and the weights re-normalised.
    - High ≥ 0.75, Moderate ≥ 0.5, Low below.
    - **Caps:** rain or temperature scoring 0 or below 0.5 → Low (cannot be fixed). pH scoring 0 → Low; pH below 0.5 → at most Moderate (lime can correct it).
-   - Dry-season irrigated crops are listed separately ("If you can irrigate"), with rainfall not scored.
+   - Dry-season irrigated crops are listed separately ("Dry season, with irrigation"), with rainfall not scored.
 6. **Crops** — two levels:
    - **Detailed (11)**, in `js/crops.js`: hand-set ranges, Nigerian planting calendars per zone, crop-specific fertiliser advice.
    - **General estimate (~1,100)**, in `data/crops-extended.json`, from the FAO EcoCrop database (`js/extended.js`). Temperature, rain and pH ranges per species; nutrient needs come from EcoCrop's soil-fertility class. EcoCrop rainfall ranges are yearly totals, so they are compared with the year's rain. Planting time is worked out from the farm's own rains. Trees and long-lived crops are judged on the whole year.
-   - 45 common Nigerian crops (cocoa, oil palm, cashew, plantain, cocoyam, soybean, sesame…) have local names and are ranked with every result (`data/crops-common.json`, ~5 KB). The full list loads only for search or "Rank more crops".
+   - 45 common Nigerian crops (cocoa, oil palm, cashew, plantain, cocoyam, soybean, sesame…) have local names and are ranked with every result (`data/crops-common.json`, ~5 KB). The full list loads only when you search ("Check another crop").
    - Within a label, detailed crops rank above general estimates, because EcoCrop's broad ranges make perfect scores easy.
 7. **Advice** (`js/recommendations.js`) — any factor below 0.9 gets plain-language advice: lime rates, fertiliser bags/ha, manure, irrigation, or "can't be fixed — try these crops instead".
 
