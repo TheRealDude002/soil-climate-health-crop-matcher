@@ -45,7 +45,12 @@ npm test                       # scoring, recommendation and grid tests
    - High ≥ 0.75, Moderate ≥ 0.5, Low below.
    - **Caps:** rain or temperature scoring 0 or below 0.5 → Low (cannot be fixed). pH scoring 0 → Low; pH below 0.5 → at most Moderate (lime can correct it).
    - Dry-season irrigated crops are listed separately ("If you can irrigate"), with rainfall not scored.
-6. **Advice** (`js/recommendations.js`) — any factor below 0.9 gets plain-language advice: lime rates, fertiliser bags/ha, manure, irrigation, or "can't be fixed — try these crops instead".
+6. **Crops** — two levels:
+   - **Detailed (11)**, in `js/crops.js`: hand-set ranges, Nigerian planting calendars per zone, crop-specific fertiliser advice.
+   - **General estimate (~1,100)**, in `data/crops-extended.json`, from the FAO EcoCrop database (`js/extended.js`). Temperature, rain and pH ranges per species; nutrient needs come from EcoCrop's soil-fertility class. EcoCrop rainfall ranges are yearly totals, so they are compared with the year's rain. Planting time is worked out from the farm's own rains. Trees and long-lived crops are judged on the whole year.
+   - 45 common Nigerian crops (cocoa, oil palm, cashew, plantain, cocoyam, soybean, sesame…) have local names and are ranked with every result (`data/crops-common.json`, ~5 KB). The full list loads only for search or "Rank more crops".
+   - Within a label, detailed crops rank above general estimates, because EcoCrop's broad ranges make perfect scores easy.
+7. **Advice** (`js/recommendations.js`) — any factor below 0.9 gets plain-language advice: lime rates, fertiliser bags/ha, manure, irrigation, or "can't be fixed — try these crops instead".
 
 ## Deploy (Vercel)
 
@@ -56,6 +61,25 @@ npm test                       # scoring, recommendation and grid tests
 
 Vercel's free Hobby plan is for non-commercial use — fine for the demo/pitch; an
 organisation serving farmers may need the Pro plan or a move to Netlify.
+
+## Rebuilding the extended crop list
+
+```sh
+npm run build:ecocrop                    # downloads EcoCrop_DB.csv from OpenCLIM
+npm run build:ecocrop -- path/to/EcoCrop_DB.csv
+```
+
+Source: FAO EcoCrop (2,568 species), as published in
+[OpenCLIM/ecocrop](https://github.com/OpenCLIM/ecocrop). Spot-checked against
+the parameter file in the `Recocrop` R package: maize, cassava, cacao and okra
+match exactly; a few species (e.g. cowpea) differ between EcoCrop editions.
+Nigerian local names, groups and the common-crop list live in
+`tools/build-ecocrop.mjs` and need review by native speakers.
+
+**Licence not yet confirmed.** FAO's default for its statistical databases is
+CC BY 4.0, but no page confirms it for EcoCrop (FAO retired the original site
+around 2015), and the older GAEZ user agreement was personal and
+non-transferable. Confirm with FAO (copyright@fao.org) before a public launch.
 
 ## Rebuilding the offline soil grid
 
@@ -76,6 +100,7 @@ gives impossible values; `expm1(x/100)` gives realistic 0.3–2 g/kg and is what
 ## Honesty notes
 
 - Soil values are modelled estimates (iSDAsoil 30 m, or ~1 km for the built-in grid), not lab tests. The app says so on every result.
+- "General estimate" crops use broad, species-level EcoCrop ranges, not Nigerian varieties. Some are clearly off (e.g. EcoCrop says fluted pumpkin needs ~1,900 mm of rain a year, which marks it Low in Ibadan, where it is widely grown). Common Nigerian crops should get agronomist-checked ranges over time.
 - Crop ranges, planting windows, fertiliser rates and local crop names are starting estimates from FAO EcoCrop / FAO crop calendar / IITA guides. They need an agronomist's review before real farmers rely on them.
 - NASA POWER is coarse (~0.5°) and under-reports rain in some places (e.g. the Jos plateau), so zones are named by rainfall, not geography.
 - Scores are agronomic estimates, not yield predictions.
@@ -84,4 +109,5 @@ gives impossible values; `expm1(x/100)` gives realistic 0.3–2 g/kg and is what
 
 - Soil: iSDAsoil — Hengl et al. (2021), *Sci Rep* 11:6130, CC-BY 4.0
 - Climate: NASA POWER (power.larc.nasa.gov)
+- Crop requirements: FAO EcoCrop database, via OpenCLIM/ecocrop
 - Map: © OpenStreetMap contributors, Leaflet

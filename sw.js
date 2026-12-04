@@ -2,7 +2,7 @@
 // without a connection. Soil-grid tiles are cached as they are used.
 // Climate and iSDAsoil answers are cached by the app itself (localStorage).
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = `shell-${VERSION}`;
 const TILES = 'soilgrid-v1';
 const SHELL_FILES = [
@@ -16,6 +16,8 @@ const SHELL_FILES = [
   'js/data.js',
   'js/soilgrid.js',
   'js/regional.js',
+  'js/extended.js',
+  'data/crops-common.json',
   'data/soilgrid/index.json',
   'manifest.webmanifest',
   'icon.svg',

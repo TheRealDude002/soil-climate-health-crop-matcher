@@ -84,7 +84,9 @@ function evaluateWindow(crop, window, cond) {
   const values = {
     ph: soil.ph, n: soil.n, oc: soil.oc, p: soil.p, k: soil.k,
     temp: season.temp,
-    rain: window.irrigated ? null : season.rain,
+    rain: window.irrigated ? null
+      : crop.rainBasis === 'annual' ? cond.climate.rainMm.reduce((a, b) => a + b, 0)
+      : season.rain,
   };
   const params = [];
   let wSum = 0;
@@ -92,6 +94,11 @@ function evaluateWindow(crop, window, cond) {
   for (const key of Object.keys(WEIGHTS)) {
     const range = crop[key];
     const value = values[key];
+    if (!range) {
+      // Crop has no requirement for this factor (e.g. EcoCrop entry without pH).
+      params.push({ key, value, score: null, status: 'norange', range: null, ideal: [null, null], fixable: !NON_FIXABLE.includes(key) });
+      continue;
+    }
     const isRange = range.length === 4;
     const score = value == null ? null : isRange ? trapezoid(value, range) : rising(value, range);
     let status = 'missing';
@@ -130,22 +137,47 @@ function evaluateWindow(crop, window, cond) {
   // sit (0 = at the limit, 1 = dead centre). Separates crops that all score 1.
   const margins = NON_FIXABLE.map((key) => {
     const v = values[key];
-    if (v == null) return null;
+    if (v == null || !crop[key]) return null;
     const [a, , , d] = crop[key];
     return Math.max(0, 1 - Math.abs(v - (a + d) / 2) / ((d - a) / 2));
   }).filter((m) => m != null);
   const margin = margins.length ? margins.reduce((s, m) => s + m, 0) / margins.length : 0;
 
   return {
-    cropId: crop.id, name: crop.name, window, irrigated: !!window.irrigated,
+    crop, cropId: crop.id, name: crop.name, window, irrigated: !!window.irrigated,
     season, composite, label, cap, params, margin,
     soilMissing: ['ph', 'n', 'oc', 'p', 'k'].filter((k) => values[k] == null),
   };
 }
 
+/**
+ * Planting windows for a crop at a location. Detailed crops use the bundled
+ * calendar. Extended (EcoCrop) crops have no calendar, so windows are derived
+ * from the farm's own rainfall:
+ *   - perennials: plant at the start of the rains; scored on the whole year
+ *   - annuals: every month with enough rain to plant into (>= 50 mm), starting
+ *     from the rain onset, so ties go to the earliest workable month
+ */
+export function windowsFor(crop, cond) {
+  if (CALENDAR[crop.id]) return CALENDAR[crop.id][cond.zone] || [];
+  const rain = cond.climate.rainMm;
+  const onset = rainOnsetMonth(rain) || 1 + rain.indexOf(Math.max(...rain));
+  if (crop.perennial) return [{ start: onset, end: onset, label: 'Start of the rains', perennial: true }];
+  const out = [];
+  for (let k = 0; k < 12; k++) {
+    const m = ((onset - 1 + k) % 12) + 1;
+    if (rain[m - 1] >= 50) out.push({ start: m, end: (m % 12) + 1, label: 'Rain-fed' });
+  }
+  return out.length ? out : [{ start: onset, end: (onset % 12) + 1, label: 'Rain-fed' }];
+}
+
 const LABEL_RANK = { High: 2, Moderate: 1, Low: 0 };
+// Within a label, hand-checked crops rank above "general estimate" (EcoCrop)
+// crops: EcoCrop's broad species ranges make perfect scores easy to reach.
+const TIER_RANK = (r) => (r.crop?.tier === 'extended' ? 0 : 1);
 export function compareResults(a, b) {
   return (LABEL_RANK[b.label] - LABEL_RANK[a.label])
+    || (TIER_RANK(b) - TIER_RANK(a))
     || (Math.round(b.composite * 100) - Math.round(a.composite * 100))
     || (b.margin - a.margin);
 }
@@ -156,7 +188,7 @@ export function compareResults(a, b) {
  * cond = { climate: { rainMm[12], tempC[12] }, zone, soil: { ph, n, oc, p, k } }
  */
 export function scoreCrop(crop, cond) {
-  const windows = CALENDAR[crop.id][cond.zone] || [];
+  const windows = windowsFor(crop, cond);
   const best = (irrigated) => {
     const results = windows.filter((w) => !!w.irrigated === irrigated).map((w) => evaluateWindow(crop, w, cond));
     // Between windows of one crop, ties go to the calendar's main (first-listed) season.

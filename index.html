@@ -59,32 +59,40 @@
 
     <section id="results" class="results" hidden aria-labelledby="results-h">
       <h2 id="results-h" class="visually-hidden">Results</h2>
-      <div id="farm" class="farm"></div>
+      <div id="year" class="year"></div>
 
       <div class="tabs" role="tablist" aria-label="Result views">
         <button role="tab" id="tab-best" aria-selected="true" aria-controls="panel-best">Best crops here</button>
-        <button role="tab" id="tab-one" aria-selected="false" aria-controls="panel-one" tabindex="-1">Check one crop</button>
+        <button role="tab" id="tab-one" aria-selected="false" aria-controls="panel-one" tabindex="-1">Find a crop</button>
       </div>
 
       <div id="panel-best" role="tabpanel" aria-labelledby="tab-best">
-        <ol id="ranked" class="crop-list"></ol>
+        <div id="groups" class="groups" role="group" aria-label="Show crops of one kind"></div>
+        <ol id="ranked" class="rows"></ol>
+        <div class="more">
+          <button id="show-more" class="btn btn--quiet" type="button" hidden>Show 10 more</button>
+          <button id="rank-more" class="btn btn--outline" type="button">Rank more crops</button>
+          <p id="more-msg" class="hint" role="status"></p>
+        </div>
         <h3 class="sub">If you can irrigate (dry season)</h3>
-        <p class="hint">These crops are planted after the rains end and need a reliable water source.</p>
-        <ol id="irrigated" class="crop-list"></ol>
+        <p class="hint">Planted after the rains end. Only worth it with a reliable water source.</p>
+        <ol id="irrigated" class="rows"></ol>
       </div>
 
       <div id="panel-one" role="tabpanel" aria-labelledby="tab-one" hidden>
-        <label class="pick">Which crop do you want to grow?
-          <select id="crop-pick"></select>
-        </label>
+        <label class="find" for="crop-search">Which crop do you want to grow?</label>
+        <input id="crop-search" class="find__input" type="search" autocomplete="off"
+               placeholder="Type a name, e.g. cocoa, ewa, masara" aria-describedby="find-msg" aria-controls="find-list">
+        <p id="find-msg" class="hint" role="status">Search over 1,000 crops by English, Yoruba, Hausa, Igbo or scientific name.</p>
+        <ul id="find-list" class="find__list"></ul>
         <div id="one-result"></div>
       </div>
     </section>
   </main>
 
   <footer class="foot">
-    <p><strong>How sure is this?</strong> Soil values are modelled estimates, not a lab test of your field. Crop needs are starting values from FAO and IITA guides. Scores are agronomic estimates, not yield predictions. Check big decisions with an extension officer.</p>
-    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+    <p><strong>How sure is this?</strong> Soil values are modelled estimates, not a lab test of your field. Crop needs are starting values from FAO and IITA guides; crops marked "general estimate" use broad species ranges from the FAO EcoCrop database. Scores are agronomic estimates, not yield predictions. Check big decisions with an extension officer.</p>
+    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop ranges from <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

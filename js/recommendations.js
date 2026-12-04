@@ -20,7 +20,7 @@ function limeRate(deficit) {
  * @returns [{ key, kind: 'fix' | 'limit' | 'info', title, text }]
  */
 export function recommend(result, ranked = []) {
-  const crop = cropById(result.cropId);
+  const crop = result.crop || cropById(result.cropId);
   const recs = [];
   const p = Object.fromEntries(result.params.map((x) => [x.key, x]));
 
@@ -48,7 +48,7 @@ export function recommend(result, ranked = []) {
   }
 
   if (p.n.score != null && p.n.score < GAP) {
-    const rotate = crop.legume ? '' : ' Planting cowpea or groundnut on this land the season before also adds nitrogen.';
+    const rotate = crop.legume || crop.perennial ? '' : ' Planting cowpea or groundnut on this land the season before also adds nitrogen.';
     recs.push({
       key: 'n', kind: 'fix', title: 'Low nitrogen',
       text: `Nitrogen is ${fmt('n', p.n.value)} g/kg (good is ${p.n.ideal[0]} or more). ${crop.nAdvice}${rotate}`,
@@ -77,17 +77,19 @@ export function recommend(result, ranked = []) {
   }
 
   const rain = p.rain;
+  const yearly = crop.rainBasis === 'annual';
+  const rainWhen = yearly ? 'Rain over the year' : 'Expected rain over the season';
   if (rain.score != null && rain.score < GAP) {
     if (rain.status === 'low') {
       const deficit = Math.round(rain.ideal[0] - rain.value);
       recs.push({
-        key: 'rain', kind: rain.score === 0 ? 'limit' : 'fix', title: 'Not enough rain in the season',
-        text: `Expected rain over the season is about ${fmt('rain', rain.value)} mm; ${crop.name.toLowerCase()} needs at least ${rain.ideal[0]} mm. Plan to irrigate about ${deficit} mm extra, plant as soon as the rains are steady, mulch to keep moisture in, and choose an early-maturing or drought-tolerant variety.`,
+        key: 'rain', kind: rain.score === 0 ? 'limit' : 'fix', title: yearly ? 'Not enough rain' : 'Not enough rain in the season',
+        text: `${rainWhen} is about ${fmt('rain', rain.value)} mm; ${crop.name.toLowerCase()} needs at least ${rain.ideal[0]} mm. Plan to irrigate about ${deficit} mm extra, plant as soon as the rains are steady, mulch to keep moisture in, and choose an early-maturing or drought-tolerant variety.`,
       });
     } else {
       recs.push({
-        key: 'rain', kind: rain.score === 0 ? 'limit' : 'fix', title: 'Too much rain in the season',
-        text: `Expected rain over the season is about ${fmt('rain', rain.value)} mm; ${crop.name.toLowerCase()} does best below ${rain.ideal[1]} mm. Plant on ridges or raised beds so water drains away, and watch closely for leaf and root diseases.`,
+        key: 'rain', kind: rain.score === 0 ? 'limit' : 'fix', title: yearly ? 'Too much rain' : 'Too much rain in the season',
+        text: `${rainWhen} is about ${fmt('rain', rain.value)} mm; ${crop.name.toLowerCase()} does best below ${rain.ideal[1]} mm. Plant on ridges or raised beds so water drains away, and watch closely for leaf and root diseases.`,
       });
     }
   }
