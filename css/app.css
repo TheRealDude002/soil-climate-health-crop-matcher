@@ -165,7 +165,8 @@ body.has-sheet { overflow: hidden; }
 }
 .opt[aria-selected="true"] .opt__icon, .opt:hover .opt__icon { background: #fff; }
 .opt--gps .opt__icon { background: var(--palm); color: #fff; }
-.opt__text { display: grid; gap: 0.05rem; min-width: 0; }
+.opt__text { display: grid; gap: 0.05rem; min-width: 0; flex: 1; }
+.opt__km { flex: none; font-size: 0.8rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .opt__name { font-size: 1.05rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt__name b { font-weight: 800; }
 .opt--gps .opt__name { font-weight: 700; color: var(--palm-deep); }

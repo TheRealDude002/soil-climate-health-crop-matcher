@@ -129,6 +129,7 @@ function openSheet() {
   placeQ.value = '';
   $('place-clear').hidden = true;
   showIdle();
+  findHere();
   requestAnimationFrame(() => { sheet.classList.add('is-open'); placeQ.focus(); });
 }
 function closeSheet() {
@@ -162,6 +163,7 @@ function renderOptions(q) {
         ${o.type === 'gps' ? '<span class="opt__detail">Most accurate if you are on the farm</span>'
           : `<span class="opt__detail">${esc([o.kind, o.detail, o.postcode].filter(Boolean).join(', '))}</span>`}
       </span>
+      ${o.type === 'gps' || !kmFrom(o) ? '' : `<span class="opt__km">${kmFrom(o)}</span>`}
     </li>`).join('');
 }
 
@@ -171,15 +173,45 @@ function showIdle() {
   renderOptions('');
 }
 
+// Where the farmer is, to rank nearby places first and show distances: the
+// last pin, or this phone's position if location was already allowed (never
+// asks). The server gets it rounded to ~50 km.
+let here = null;
+async function findHere() {
+  if (state.lat != null) { here = { lat: state.lat, lon: state.lon }; return; }
+  try {
+    const perm = await navigator.permissions?.query({ name: 'geolocation' });
+    if (perm?.state !== 'granted') return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { if (inNigeria(pos.coords.latitude, pos.coords.longitude)) here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; },
+      () => {},
+      { maximumAge: 600000, timeout: 5000 },
+    );
+  } catch { /* no permissions API: skip */ }
+}
+
+function kmFrom(p) {
+  if (!here) return '';
+  const R = 6371;
+  const rad = (d) => (d * Math.PI) / 180;
+  const a = Math.sin(rad(p.lat - here.lat) / 2) ** 2
+    + Math.cos(rad(here.lat)) * Math.cos(rad(p.lat)) * Math.sin(rad(p.lon - here.lon) / 2) ** 2;
+  const km = 2 * R * Math.asin(Math.sqrt(a));
+  return km < 1 ? 'under 1 km' : `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
+const biasParams = () => (here ? { lat: (Math.round(here.lat * 2) / 2).toFixed(1), lon: (Math.round(here.lon * 2) / 2).toFixed(1) } : {});
+
 async function searchPlaces(q) {
   inflight?.abort();
-  const key = q.toLowerCase();
+  const bias = biasParams();
+  const key = `${q.toLowerCase()}|${bias.lat || ''},${bias.lon || ''}`;
   let places = answers.get(key);
   if (!places) {
     inflight = new AbortController();
     sheet.classList.add('is-loading');
     try {
-      const r = await fetch(`/api/geocode?${new URLSearchParams({ q })}`, { signal: inflight.signal });
+      const r = await fetch(`/api/geocode?${new URLSearchParams({ q, ...bias })}`, { signal: inflight.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       places = (await r.json()).places;
       answers.set(key, places);
@@ -193,7 +225,7 @@ async function searchPlaces(q) {
     }
     sheet.classList.remove('is-loading');
   }
-  if (placeQ.value.replace(/\s+/g, ' ').trim().toLowerCase() !== key) return; // typed on since
+  if (placeQ.value.replace(/\s+/g, ' ').trim().toLowerCase() !== q.toLowerCase()) return; // typed on since
   options = places.map((p) => ({ ...p, type: 'place' }));
   renderOptions(q);
   if (places.length) placeMsg.textContent = '';
@@ -206,7 +238,8 @@ placeQ.addEventListener('input', () => {
   $('place-clear').hidden = !placeQ.value;
   clearTimeout(typing);
   if (q.length < 2) { inflight?.abort(); sheet.classList.remove('is-loading'); showIdle(); return; }
-  const cached = answers.get(q.toLowerCase());
+  const b = biasParams();
+  const cached = answers.get(`${q.toLowerCase()}|${b.lat || ''},${b.lon || ''}`);
   if (cached) { searchPlaces(q); return; } // instant for letters already seen
   typing = setTimeout(() => searchPlaces(q), 250);
 });
