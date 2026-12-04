@@ -24,6 +24,14 @@
       <h1 id="hero-h">What should I plant here?</h1>
       <p class="hero__sub">Your farm's rain and soil, matched to the crops that suit it.</p>
       <button id="gps" class="btn btn--go" type="button">Use my location</button>
+      <form id="place-form" class="place" role="search">
+        <label for="place-q" class="visually-hidden">Search for a town or village</label>
+        <input id="place-q" class="place__input" type="search" autocomplete="off" enterkeyhint="search"
+               placeholder="Or search a town or village" aria-describedby="place-msg">
+        <button class="place__btn" type="submit">Search</button>
+      </form>
+      <p id="place-msg" class="place__msg" role="status"></p>
+      <ul id="place-list" class="place__list"></ul>
       <button id="map-toggle" class="link link--light" type="button" aria-expanded="false" aria-controls="map-wrap">Choose on the map instead</button>
     </div>
     <p class="hero__credit" id="hero-credit"></p>
@@ -97,7 +105,7 @@
 
   <footer class="foot">
     <p>These are estimates from soil and climate maps, not a test of your field. Check big decisions with an extension officer.</p>
-    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop needs from FAO and IITA guides and <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Photos from <a href="https://www.pexels.com">Pexels</a> and <a href="https://commons.wikimedia.org">Wikimedia Commons</a>; each photo links to its source.</p>
+    <p>Data: soil from <a href="https://www.isda-africa.com/isdasoil/">iSDAsoil</a> (CC-BY 4.0), climate from <a href="https://power.larc.nasa.gov/">NASA POWER</a>, crop needs from FAO and IITA guides and <a href="https://www.fao.org/land-water/resources/tools/databases/ecocrop/en">FAO EcoCrop</a>, map and place search © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (place search by Nominatim). Photos from <a href="https://www.pexels.com">Pexels</a> and <a href="https://commons.wikimedia.org">Wikimedia Commons</a>; each photo links to its source.</p>
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

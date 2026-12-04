@@ -24,7 +24,8 @@ npm test                       # scoring, recommendation and grid tests
 
 ## How it works
 
-1. **Location** — GPS (`navigator.geolocation`) or tap/drag a pin on a Leaflet + OpenStreetMap map.
+1. **Location** — GPS (`navigator.geolocation`), a town/village search, or tap/drag a pin on a Leaflet + OpenStreetMap map.
+   Search uses OpenStreetMap's Nominatim through `api/geocode.js`, following its [usage policy](https://operations.osmfoundation.org/policies/nominatim/): only when Search is pressed (no search-as-you-type), Nigeria only, answers cached (CDN 30 days, phone), at most 1 request per second, OSM credit shown. Fine for a pilot with moderate traffic; to switch provider, set `GEOCODER_URL` in Vercel to another Nominatim-compatible `/search` endpoint.
 2. **Climate** — NASA POWER monthly climatology (2001–2025): rainfall and temperature. Cached on the phone.
 3. **Zone** — from annual rainfall: wet (≥1,600 mm), moderately wet (1,100–1,600), fairly dry (650–1,100), dry (<650). Picks the planting windows.
 4. **Soil** — layered fallback chain (first that answers wins; each value is labelled with its source):

@@ -62,7 +62,10 @@ $('map-toggle').addEventListener('click', () => {
   wrap.hidden = !wrap.hidden;
   $('map-toggle').setAttribute('aria-expanded', String(!wrap.hidden));
   $('map-toggle').textContent = wrap.hidden ? 'Choose on the map instead' : 'Hide the map';
-  if (!wrap.hidden) ensureMap();
+  if (!wrap.hidden) {
+    ensureMap();
+    wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); // the hero fills the screen
+  }
 });
 
 $('gps').addEventListener('click', () => {
@@ -87,12 +90,70 @@ $('gps').addEventListener('click', () => {
       setStatus(err.code === 1
         ? 'Location is blocked for this site. Allow it in your browser settings, or choose on the map instead.'
         : 'Could not find your location. Try outside, or choose on the map instead.', true);
+      $('status').scrollIntoView({ behavior: 'smooth', block: 'center' }); // below the full-height hero
     },
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
   );
 });
 
 $('check').addEventListener('click', runCheck);
+
+/* ---------- Place search (Nominatim via /api/geocode) ---------- */
+
+// Runs only when Search is pressed (Nominatim forbids search-as-you-type),
+// remembers answers on the phone, and waits at least a second between searches.
+let lastSearch = 0;
+$('place-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = $('place-q').value.replace(/\s+/g, ' ').trim();
+  const msg = $('place-msg');
+  const list = $('place-list');
+  list.innerHTML = '';
+  if (q.length < 2) { msg.textContent = 'Type the name of a town, village or LGA.'; return; }
+  const wait = lastSearch + 1000 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastSearch = Date.now();
+
+  const btn = $('place-form').querySelector('button');
+  btn.disabled = true;
+  msg.textContent = 'Searching…';
+  let places;
+  try {
+    const saved = JSON.parse(localStorage.getItem(`place:${q.toLowerCase()}`) || 'null');
+    if (saved) places = saved;
+    else {
+      const r = await fetch(`/api/geocode?${new URLSearchParams({ q })}`, { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      places = (await r.json()).places;
+      try { localStorage.setItem(`place:${q.toLowerCase()}`, JSON.stringify(places)); } catch { /* ignore */ }
+    }
+  } catch {
+    msg.textContent = 'Place search is not available right now. Use your location or choose on the map.';
+    btn.disabled = false;
+    return;
+  }
+  btn.disabled = false;
+  if (!places.length) {
+    msg.textContent = `No place called "${q}" found in Nigeria. Try a nearby town, or choose on the map.`;
+    return;
+  }
+  msg.textContent = places.length === 1 ? '' : 'Which one?';
+  list.innerHTML = places.map((p, i) => `
+    <li><button type="button" class="place__item" data-i="${i}">
+      <span class="place__name">${esc(p.name)}</span>
+      ${p.detail ? `<span class="place__detail">${esc(p.detail)}</span>` : ''}
+    </button></li>`).join('') + '<li class="place__credit">Places © OpenStreetMap contributors</li>';
+  list.onclick = (ev) => {
+    const b = ev.target.closest('.place__item');
+    if (!b) return;
+    const p = places[Number(b.dataset.i)];
+    list.innerHTML = '';
+    msg.textContent = `Checking ${p.name}…`;
+    setPin(p.lat, p.lon, 13);
+    runCheck();
+  };
+  if (places.length === 1) list.querySelector('.place__item').click();
+});
 
 try {
   const last = JSON.parse(localStorage.getItem('lastPin') || 'null');
@@ -186,6 +247,9 @@ async function runCheck({ quiet = false } = {}) {
   const btn = $('check');
   btn.disabled = true;
   btn.textContent = 'Checking…';
+  const gps = $('gps');
+  gps.disabled = true;
+  gps.textContent = 'Checking your farm…'; // visible on the full-height hero
   if (!quiet) setStatus('Getting rainfall, temperature and soil for your farm…');
   try {
     const [cond, common] = await Promise.all([loadConditions(state.lat, state.lon, state.manual), loadCommon()]);
@@ -195,6 +259,7 @@ async function runCheck({ quiet = false } = {}) {
     state.ranking = rankCrops(cond, pool());
     render();
     setStatus('');
+    $('place-msg').textContent = '';
     if (!quiet) $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     console.error(err);
@@ -203,6 +268,8 @@ async function runCheck({ quiet = false } = {}) {
     checking = false;
     btn.disabled = false;
     btn.textContent = 'Check this spot';
+    gps.disabled = false;
+    gps.textContent = 'Use my location';
   }
 }
 
