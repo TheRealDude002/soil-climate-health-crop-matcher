@@ -1,11 +1,12 @@
 // UI wiring: location (GPS or map), ranked crops, search, irrigation, farm details, soil test.
 
 import { ZONES, MONTHS, MONTHS_LONG, registerCrops, allCrops, cropById } from './crops.js';
-import { rankCrops, scoreCrop, rainOnsetMonth, PARAM_INFO, TEXTURE_WORD, textureGroup } from './scoring.js';
+import { rankCrops, scoreCrop, rainySeasons, PARAM_INFO, TEXTURE_WORD, textureGroup } from './scoring.js';
 import { recommend, windowText } from './recommendations.js';
 import { loadConditions, SOURCES, SOIL_KEYS } from './data.js';
 import { loadCommon, loadExtended, searchCrops } from './extended.js';
-import { inNigeria } from './regional.js';
+import { inAfrica, countryAt } from './countries.js';
+import { setCountry, localize } from './locale.js';
 import { cropPhoto } from './photos.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,13 +24,13 @@ function setStatus(msg, isError = false) {
 
 /* ---------- Location ---------- */
 
-const NIGERIA = [9.08, 8.68];
+const AFRICA = [3, 20];
 let map = null;
 let marker = null;
 
 function ensureMap() {
   if (map) { map.invalidateSize(); return; }
-  map = L.map('map').setView(state.lat != null ? [state.lat, state.lon] : NIGERIA, state.lat != null ? 11 : 6);
+  map = L.map('map').setView(state.lat != null ? [state.lat, state.lon] : AFRICA, state.lat != null ? 11 : 3);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
   map.on('click', (e) => setPin(e.latlng.lat, e.latlng.lng));
   if (state.lat != null) placeMarker();
@@ -50,9 +51,9 @@ function setPin(lat, lon, zoom) {
   state.lon = lon;
   placeMarker();
   if (map && zoom) map.setView([lat, lon], zoom);
-  $('pin-text').textContent = inNigeria(lat, lon)
+  $('pin-text').textContent = inAfrica(lat, lon)
     ? 'Pin placed. Drag it or tap again if your field is somewhere else.'
-    : 'This pin is outside Nigeria. Results there are rough, because crop calendars and soil backups cover Nigeria only.';
+    : 'This pin is outside Africa. Results there are rough, because soil data and crop lists cover Africa only.';
   $('check').disabled = false;
   try { localStorage.setItem('lastPin', JSON.stringify([lat, lon])); } catch { /* ignore */ }
 }
@@ -177,7 +178,7 @@ function renderOptions(q) {
 
 function showIdle() {
   options = [{ type: 'gps' }, ...recent().map((r) => ({ ...r, type: 'recent' }))];
-  placeMsg.textContent = recent().length ? '' : 'Start typing the name of your town, village, LGA or postcode.';
+  placeMsg.textContent = recent().length ? '' : 'Start typing the name of your town, village, district or postcode.';
   placeNote.textContent = '';
   renderOptions('');
 }
@@ -192,7 +193,7 @@ async function findHere() {
     const perm = await navigator.permissions?.query({ name: 'geolocation' });
     if (perm?.state !== 'granted') return;
     navigator.geolocation.getCurrentPosition(
-      (pos) => { if (inNigeria(pos.coords.latitude, pos.coords.longitude)) here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; },
+      (pos) => { if (inAfrica(pos.coords.latitude, pos.coords.longitude)) here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; },
       () => {},
       { maximumAge: 600000, timeout: 5000 },
     );
@@ -244,8 +245,8 @@ async function searchPlaces(q) {
   renderOptions(q);
   placeNote.textContent = note;
   if (places.length) placeMsg.textContent = '';
-  else if (/^\d{3,6}$/.test(q)) placeMsg.textContent = `No match for postcode ${q}. Many Nigerian postcodes are not on the map yet, so try your town or village name.`;
-  else placeMsg.textContent = `No place called "${q}" found in Nigeria. Check the spelling, try the area or town name, or choose on the map.`;
+  else if (/^\d{3,6}$/.test(q)) placeMsg.textContent = `No match for postcode ${q}. Many postcodes are not on the map yet, so try your town or village name.`;
+  else placeMsg.textContent = `No place called "${q}" found. Check the spelling, try the area or town name, or choose on the map.`;
 }
 
 placeQ.addEventListener('input', () => {
@@ -312,8 +313,8 @@ function choose(o) {
 
 try {
   const last = JSON.parse(localStorage.getItem('lastPin') || 'null');
-  // Only reuse a saved pin inside Nigeria (a stray tap far away would open an empty map).
-  if (Array.isArray(last) && inNigeria(last[0], last[1])) setPin(last[0], last[1]);
+  // Only reuse a saved pin inside Africa (a stray tap far away would open an empty map).
+  if (Array.isArray(last) && inAfrica(last[0], last[1])) setPin(last[0], last[1]);
   else localStorage.removeItem('lastPin');
 } catch { /* ignore */ }
 
@@ -407,8 +408,13 @@ async function runCheck({ quiet = false } = {}) {
   gps.textContent = 'Checking your farm…'; // visible on the full-height hero
   if (!quiet) setStatus('Getting rainfall, temperature and soil for your farm…');
   try {
-    const [cond, common] = await Promise.all([loadConditions(state.lat, state.lon, state.manual), loadCommon()]);
+    const [cond, common, country] = await Promise.all([
+      loadConditions(state.lat, state.lon, state.manual), loadCommon(), countryAt(state.lat, state.lon),
+    ]);
+    await setCountry(country?.iso || null);
     registerCrops(common);
+    localize(allCrops());
+    cond.country = country;
     state.cond = cond;
     if (!quiet) { state.shown = 10; selected = 0; }
     state.ranking = rankCrops(cond, pool());
@@ -427,7 +433,7 @@ async function runCheck({ quiet = false } = {}) {
   }
 }
 
-/** Ranking pool: the 11 detailed crops plus ~45 common Nigerian crops. */
+/** Ranking pool: the 11 detailed crops plus the crops most grown in the farm's country. */
 function pool() {
   return allCrops().filter((c) => c.tier !== 'extended' || c.common);
 }
@@ -438,10 +444,16 @@ const DECK = 5;
 
 function render() {
   $('results').hidden = false;
-  const onset = rainOnsetMonth(state.cond.climate.rainMm);
-  $('lede').textContent = onset
-    ? `Rains usually start in ${MONTHS_LONG[onset - 1]}. Swipe through your top crops and tap one to see what to do.`
-    : 'Swipe through your top crops and tap one to see what to do.';
+  const { rainMm, tempC } = state.cond.climate;
+  const seasons = rainySeasons(rainMm, tempC);
+  const onset = seasons[0]?.start;
+  const again = seasons[1] ? `, and again in ${MONTHS_LONG[seasons[1].start - 1]}` : '';
+  const where = state.cond.country ? ` (${state.cond.country.name})` : '';
+  $('lede').textContent = state.ranking.desert
+    ? `There is too little rain here${where} for crops without irrigation. These crops could grow if you can water them all season.`
+    : onset
+      ? `Rains usually start in ${MONTHS_LONG[onset - 1]}${again}${where}. Swipe through your top crops and tap one to see what to do.`
+      : `Swipe through your top crops${where} and tap one to see what to do.`;
   renderDeck();
   renderRanked();
   const irr = state.ranking.irrigated;
@@ -522,6 +534,7 @@ function renderList(ol, results) {
 const VERDICT = { High: 'Grows well', Moderate: 'Grows OK', Low: 'Poor fit' };
 
 function whenShort(r) {
+  if (r.window.label === 'Irrigated') return r.crop.perennial ? 'Plant any time, with irrigation' : `Plant ${windowText(r.window)}, with irrigation`;
   if (r.crop.perennial) return `Plant at the start of the rains, ${MONTHS_LONG[r.window.start - 1]}`;
   return `Plant ${windowText(r.window)}`;
 }
@@ -717,7 +730,7 @@ function detailHtml(r) {
       <p>${esc(seasonText)}</p>
       <ul class="factors">${factors}</ul>
       ${rest.length ? `<ul class="recs">${rest.map(recItem).join('')}</ul>` : ''}
-      <p class="hint">Score ${Math.round(r.composite * 100)} out of 100.${general ? ` General estimate from FAO EcoCrop for ${esc(crop.sci)}, not checked for Nigerian varieties.` : ''}</p>
+      <p class="hint">Score ${Math.round(r.composite * 100)} out of 100.${general ? ` General estimate from FAO EcoCrop for ${esc(crop.sci)}, not checked for local varieties.` : ''}</p>
     </details>`;
 }
 
@@ -790,7 +803,7 @@ function landHtml(site) {
 
 function renderFarm() {
   const { climate, zone, soil, soilInfo } = state.cond;
-  const onset = rainOnsetMonth(climate.rainMm);
+  const onset = rainySeasons(climate.rainMm, climate.tempC)[0]?.start;
   const max = Math.max(...climate.rainMm, 1);
   const bars = climate.rainMm.map((mm, i) => {
     const h = Math.max(2, Math.round((mm / max) * 100));
@@ -844,6 +857,7 @@ async function ensureExtended() {
   const ext = await loadExtended();
   if (ext.length) {
     registerCrops(ext);
+    localize(allCrops());
     extLoaded = true;
   } else {
     $('find-msg').textContent = 'Could not load the full crop list, so only the main crops can be searched.';
@@ -885,7 +899,7 @@ function renderFound(open = false) {
   const { rainfed, irrigated } = scoreCrop(crop, state.cond);
   for (const r of [rainfed, irrigated].filter(Boolean)) {
     const li = row(r);
-    if (r.irrigated) li.querySelector('.row__when').textContent += ', dry season with irrigation';
+    if (r.irrigated && r.window.label !== 'Irrigated') li.querySelector('.row__when').textContent += ', dry season with irrigation';
     out.appendChild(li);
   }
   if (open) out.querySelector('.row__head')?.click();

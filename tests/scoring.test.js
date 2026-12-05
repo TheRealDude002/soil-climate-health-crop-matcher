@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trapezoid, rising, monthlyTotals, seasonClimate, rainOnsetMonth, rankCrops, scoreCrop, labelFor, textureGroup, textureScore } from '../js/scoring.js';
+import { trapezoid, rising, monthlyTotals, seasonClimate, rainOnsetMonth, rainySeasons, windowsFor, rankCrops, scoreCrop, labelFor, textureGroup, textureScore } from '../js/scoring.js';
 import { recommend } from '../js/recommendations.js';
-import { CROPS, CALENDAR, ZONES, zoneFor, cropById } from '../js/crops.js';
+import { CROPS, PLANTING, zoneFor, cropById } from '../js/crops.js';
 import { decode, sampleTile } from '../js/soilgrid.js';
 
 // NASA POWER climatology for Ibadan (7.4 N, 3.9 E), 2001–2025, fetched 2026-12-04.
@@ -91,10 +91,58 @@ test('labels follow thresholds', () => {
   assert.equal(labelFor(0.3), 'Low');
 });
 
-test('every crop has a calendar window in every zone', () => {
-  for (const c of CROPS) {
-    for (const z of Object.keys(ZONES)) assert.ok(CALENDAR[c.id][z]?.length, `${c.id}/${z}`);
-  }
+// NASA POWER climatology (2001–2025), mm per month and °C, fetched 2026-12-05.
+const PLACES = {
+  kisumu: { rainMm: [77, 63, 170, 299, 268, 143, 112, 148, 162, 211, 230, 127], tempC: [21, 22, 22, 21, 20, 20, 19, 20, 20, 21, 20, 20] },
+  nairobi: { rainMm: [39, 29, 64, 114, 73, 25, 16, 22, 20, 53, 81, 65], tempC: [21, 21, 22, 21, 19, 19, 19, 19, 20, 21, 20, 20] },
+  stellenbosch: { rainMm: [20, 15, 25, 48, 71, 135, 124, 121, 62, 47, 46, 20], tempC: [21, 22, 20, 18, 15, 13, 12, 12, 13, 16, 17, 20] },
+  lilongwe: { rainMm: [307, 216, 151, 40, 6, 2, 3, 2, 3, 12, 63, 242], tempC: [21, 21, 21, 19, 18, 16, 16, 18, 21, 24, 25, 23] },
+  kano: { rainMm: [0, 0, 8, 18, 48, 71, 144, 204, 105, 23, 8, 0], tempC: [21, 24, 28, 31, 31, 30, 28, 26, 27, 27, 24, 21] },
+  cairo: { rainMm: [8, 7, 7, 9, 0, 0, 0, 0, 0, 5, 17, 7], tempC: [12, 14, 17, 21, 25, 29, 30, 30, 27, 24, 19, 14] },
+};
+const at = (name) => ({ climate: PLACES[name], soil: goodSoil });
+const starts = (cropId, cond) => windowsFor(cropById(cropId), cond).map((w) => w.start);
+
+test('every detailed crop has planting rules', () => {
+  for (const c of CROPS) assert.ok(PLANTING[c.id], c.id);
+});
+
+test('rainy seasons: one in Ibadan, two in Kenya, long rains first', () => {
+  assert.deepEqual(rainySeasons(ibadanClimate.rainMm, IBADAN_TEMP).map((s) => [s.start, s.length]), [[3, 8]]);
+  assert.deepEqual(rainySeasons(PLACES.kisumu.rainMm, PLACES.kisumu.tempC).map((s) => [s.start, s.label]),
+    [[3, 'Main season'], [8, 'Second season']]);
+  assert.deepEqual(rainySeasons(PLACES.nairobi.rainMm, PLACES.nairobi.tempC).map((s) => s.start), [3, 10]);
+});
+
+test('seasons follow the rain: southern summer, winter rain, none in a desert', () => {
+  assert.equal(rainySeasons(PLACES.lilongwe.rainMm, PLACES.lilongwe.tempC)[0].start, 11);
+  assert.equal(rainySeasons(PLACES.stellenbosch.rainMm, PLACES.stellenbosch.tempC)[0].start, 4);
+  assert.deepEqual(rainySeasons(PLACES.cairo.rainMm, PLACES.cairo.tempC), []);
+});
+
+test('Nigerian planting months stay close to the FAO calendar', () => {
+  assert.deepEqual(starts('maize', ibadan()), [3, 7]); // early and late season
+  assert.deepEqual(starts('sorghum', ibadan()), [6]);
+  assert.deepEqual(starts('maize', at('kano')), [6]);
+  // Wheat: dry season with irrigation only, too hot to grow in the rains.
+  assert.deepEqual(windowsFor(cropById('wheat'), ibadan()).map((w) => [w.start, !!w.irrigated]), [[11, true]]);
+});
+
+test('wheat is rain-fed in cool winter rain, and maize waits for the rains in Malawi', () => {
+  const wheat = windowsFor(cropById('wheat'), at('stellenbosch'));
+  assert.equal(wheat[0].start, 4);
+  assert.ok(!wheat[0].irrigated);
+  assert.deepEqual(starts('maize', at('lilongwe')), [11]);
+});
+
+test('in a desert every crop is judged with irrigation, as the main list', () => {
+  const { rainfed, irrigated, desert } = rankCrops(at('cairo'));
+  assert.ok(desert);
+  assert.equal(irrigated.length, 0);
+  assert.equal(rainfed.length, CROPS.length);
+  assert.ok(rainfed.every((r) => r.irrigated && r.window.label === 'Irrigated'));
+  // Wheat in the cool months, not the Egyptian summer.
+  assert.ok([11, 12, 1, 2].includes(rainfed.find((r) => r.cropId === 'wheat').window.start));
 });
 
 test('crop ranges are ordered', () => {

@@ -1,7 +1,7 @@
 // Vercel serverless function: GET /api/geocode?q=Ala[&lat=7.5&lon=4]
 //
-// Type-ahead place search for the location panel: towns, villages, LGAs and
-// postcodes in Nigeria, called as the farmer types (the app waits ~250 ms
+// Type-ahead place search for the location panel: towns, villages, districts
+// and postcodes anywhere in Africa, called as the farmer types (the app waits ~250 ms
 // between letters and cancels stale requests).
 //
 // Uses Photon (https://photon.komoot.io), an OpenStreetMap search built for
@@ -28,7 +28,11 @@
 
 const ENDPOINT = process.env.GEOCODER_URL || 'https://photon.komoot.io/api/';
 const USER_AGENT = 'CropMatch/0.2 (https://soil-climate-health-crop-matcher.vercel.app)';
-const NIGERIA_BBOX = '2.6,4.2,14.7,13.9';
+// Box around Africa and its islands; it also takes in southern Europe and
+// Arabia, so answers are then kept to African countries (ISO codes).
+const AFRICA_BBOX = '-26,-35.5,64,38';
+const AFRICA = new Set(('DZ AO BJ BW BF BI CV CM CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR LY MG MW '
+  + 'ML MR MU YT MA MZ NA NE NG RE RW SH ST SN SC SL SO ZA SS SD TZ TG TN UG EH ZM ZW').split(' '));
 const memo = new Map();
 const MEMO_MAX = 5000;
 
@@ -38,7 +42,7 @@ const KIND = {
   state: 'State', county: 'LGA', postcode: 'Postcode', postal_code: 'Postcode',
 };
 
-const SETTLEMENT = new Set(['City', 'Town', 'Village', 'Area', 'LGA', 'State', 'Postcode', 'Farm']);
+const SETTLEMENT = new Set(['City', 'Town', 'Village', 'Area', 'LGA', 'District', 'State', 'Postcode', 'Farm']);
 // Photon's layers for towns, villages, neighbourhoods and LGAs.
 const SETTLEMENT_LAYERS = ['city', 'locality', 'district', 'county'];
 
@@ -50,10 +54,14 @@ function tidy(f) {
   const area = [p.city !== name ? p.city : null, p.county !== name ? p.county : null, p.state !== name ? p.state : null]
     .filter(Boolean)
     .filter((v, i, a) => a.indexOf(v) === i);
+  let kind = isPostcode ? 'Postcode' : (KIND[p.osm_value] || KIND[p.type] || (p.osm_key === 'highway' ? 'Road' : 'Place'));
+  // Counties are LGAs in Nigeria; elsewhere call them districts.
+  if (kind === 'LGA' && p.countrycode && p.countrycode !== 'NG') kind = 'District';
   return {
     name,
-    detail: area.slice(0, 2).join(', '),
-    kind: isPostcode ? 'Postcode' : (KIND[p.osm_value] || KIND[p.type] || (p.osm_key === 'highway' ? 'Road' : 'Place')),
+    // Two levels of area, then the country (several countries share place names).
+    detail: [...area.slice(0, 2), p.country !== name ? p.country : null].filter(Boolean).join(', '),
+    kind,
     postcode: !isPostcode && p.postcode ? p.postcode : '',
     lat: Number(lat),
     lon: Number(lon),
@@ -61,7 +69,7 @@ function tidy(f) {
 }
 
 async function photon(q, bias, limit, layers = []) {
-  const params = new URLSearchParams({ q, bbox: NIGERIA_BBOX, limit: String(limit), lang: 'en' });
+  const params = new URLSearchParams({ q, bbox: AFRICA_BBOX, limit: String(limit), lang: 'en' });
   if (bias) {
     params.set('lat', bias.lat);
     params.set('lon', bias.lon);
@@ -79,13 +87,12 @@ async function photon(q, bias, limit, layers = []) {
   if (!r.ok) throw new Error(`geocoder HTTP ${r.status}`);
   const json = await r.json();
   return (json.features || [])
-    // The bounding box also covers bits of Benin, Niger, Chad and Cameroon.
-    .filter((f) => !f.properties?.countrycode || f.properties.countrycode === 'NG')
+    .filter((f) => !f.properties?.countrycode || AFRICA.has(f.properties.countrycode))
     .map(tidy)
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
 }
 
-/** Other common spellings of the same name (Nigerian place names are written several ways). */
+/** Other common spellings of the same name (place names, Nigerian ones especially, are written several ways). */
 export function variants(q) {
   const out = new Set();
   const add = (v) => { if (v.toLowerCase() !== q.toLowerCase()) out.add(v); };
@@ -245,7 +252,7 @@ function readBias(query) {
   const lat = Number(query.lat);
   const lon = Number(query.lon);
   if (!query.lat || !query.lon || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  if (lat < 4 || lat > 14 || lon < 2.5 || lon > 15) return null;
+  if (lat < -35.5 || lat > 38 || lon < -26 || lon > 64) return null;
   const r = (v) => (Math.round(v * 2) / 2).toFixed(1);
   return { lat: r(lat), lon: r(lon) };
 }

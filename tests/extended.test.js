@@ -43,9 +43,9 @@ test('perennials are scored on the whole year', () => {
   assert.ok(Math.abs(r.season.rain - IBADAN.rainMm.reduce((a, b) => a + b)) < 1e-6);
 });
 
-test('annual extended crops get rain-fed windows starting from the rain onset', () => {
+test('annual extended crops get rain-fed windows starting from the main rains', () => {
   const ws = windowsFor(bySci('Sesamum indicum'), cond(IBADAN));
-  assert.equal(ws[0].start, 4); // onset April
+  assert.equal(ws[0].start, 3); // main season starts in March
   assert.ok(ws.every((w) => IBADAN.rainMm[w.start - 1] >= 50));
 });
 

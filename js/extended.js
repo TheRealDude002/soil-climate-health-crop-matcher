@@ -57,19 +57,28 @@ export function toCrop(e) {
   };
 }
 
-const loads = new Map();
-function load(url) {
-  if (!loads.has(url)) {
-    loads.set(url, fetch(url)
+const files = new Map();
+function loadFile(url) {
+  if (!files.has(url)) {
+    files.set(url, fetch(url)
       .then((r) => (r.ok ? r.json() : { crops: [] }))
-      .then((d) => d.crops.map(toCrop))
-      .catch(() => { loads.delete(url); return []; }));
+      .catch(() => { files.delete(url); return { crops: [] }; }));
   }
-  return loads.get(url);
+  return files.get(url);
+}
+const crops = new Map();
+function load(url) {
+  if (!crops.has(url)) crops.set(url, loadFile(url).then((d) => d.crops.map(toCrop)));
+  return crops.get(url);
 }
 
-/** Common Nigerian crops (~5 KB): loaded with every result so they can be ranked. */
-export const loadCommon = () => load('data/crops-common.json');
+const COMMON = 'data/crops-common.json';
+
+/** Crops most grown somewhere in Africa (~60 KB): loaded with every result so they can be ranked. */
+export const loadCommon = () => load(COMMON);
+
+/** Which of those each country grows most (FAOSTAT): { byCountry: { NG: [ids] }, africa: [ids] }. */
+export const loadCommonLists = () => loadFile(COMMON).then((d) => ({ byCountry: d.byCountry || {}, africa: d.africa || [] }));
 
 /** Full extended list (~70 KB): loaded only for search or "rank more crops". */
 export const loadExtended = () => load('data/crops-extended.json');
@@ -78,14 +87,15 @@ const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /**
  * Search crops by English, local or scientific name. Prefix matches on a word
- * rank above substring matches; common Nigerian and detailed crops first.
+ * rank above substring matches; detailed crops and the country's common crops
+ * first. Local names cover the farm's country's languages (js/locale.js).
  */
 export function searchCrops(crops, query, limit = 8) {
   const q = norm(query.trim());
   if (q.length < 2) return [];
   const scored = [];
   for (const c of crops) {
-    const fields = [c.name, ...(c.local ? c.local.split('/') : []), ...(c.names || []), c.sci || ''];
+    const fields = [c.name, ...(c.local ? c.local.split('/') : []), ...(c.localAll || []), ...(c.names || []), c.sci || ''];
     let best = 0;
     for (const f of fields) {
       const t = norm(f.trim());

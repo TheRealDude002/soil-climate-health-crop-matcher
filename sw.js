@@ -1,8 +1,9 @@
 // Offline support: the app shell is cached on first visit, so the app opens
-// without a connection. Soil-grid tiles are cached as they are used.
+// without a connection. Soil-grid tiles (Nigeria and Africa) are cached as
+// they are used; crop-name files for the farm's languages too.
 // Climate and iSDAsoil answers are cached by the app itself (localStorage).
 
-const VERSION = 'v8';
+const VERSION = 'v9';
 const SHELL = `shell-${VERSION}`;
 const TILES = 'soilgrid-v1';
 const PHOTOS = 'photos-v1';
@@ -20,11 +21,15 @@ const SHELL_FILES = [
   'js/soilgrid.js',
   'js/regional.js',
   'js/extended.js',
+  'js/countries.js',
+  'js/locale.js',
   'js/photos.js',
   'js/photo-sources.js',
   'data/crops-common.json',
   'data/photos.json',
   'data/soilgrid/index.json',
+  'data/soilgrid-africa/index.json',
+  'data/countries-africa.json',
   'manifest.webmanifest',
   'icon.svg',
   'icons/icon-192.png',
@@ -49,7 +54,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
 
   // Soil grid tiles never change: cache-first.
-  if (url.origin === location.origin && url.pathname.includes('/data/soilgrid/') && url.pathname.endsWith('.bin')) {
+  if (url.origin === location.origin && url.pathname.includes('/data/soilgrid') && url.pathname.endsWith('.bin')) {
     e.respondWith(caches.open(TILES).then(async (c) => {
       const hit = await c.match(e.request);
       if (hit) return hit;

@@ -136,79 +136,29 @@ export function zoneFor(annualRainMm) {
   return 'arid';
 }
 
-// Planting windows by zone, approximated from the FAO Crop Calendar for
-// Nigeria (bundled static data — not a live call). Months are 1–12.
-// irrigated: true means the window falls in the dry season and only works with
-// irrigation, so rainfall is not scored for it.
-const w = (start, end, label, irrigated = false) => ({ start, end, label, irrigated });
-
-export const CALENDAR = {
-  maize: {
-    humid: [w(3, 4, 'Early season'), w(8, 9, 'Late season')],
-    subhumid: [w(4, 5, 'Main season'), w(7, 8, 'Late season')],
-    semiarid: [w(5, 6, 'Main season')],
-    arid: [w(6, 7, 'Main season')],
-  },
-  cassava: {
-    humid: [w(3, 6, 'Main season'), w(9, 10, 'Late season')],
-    subhumid: [w(4, 7, 'Main season')],
-    semiarid: [w(5, 7, 'Main season')],
-    arid: [w(6, 7, 'Main season')],
-  },
-  rice: {
-    humid: [w(4, 6, 'Main season')],
-    subhumid: [w(5, 6, 'Main season')],
-    semiarid: [w(6, 7, 'Main season')],
-    arid: [w(7, 7, 'Main season')],
-  },
-  wheat: {
-    humid: [w(11, 12, 'Dry season, irrigated', true)],
-    subhumid: [w(11, 12, 'Dry season, irrigated', true)],
-    semiarid: [w(11, 12, 'Dry season, irrigated', true)],
-    arid: [w(11, 12, 'Dry season, irrigated', true)],
-  },
-  sorghum: {
-    humid: [w(6, 7, 'Main season')],
-    subhumid: [w(6, 7, 'Main season')],
-    semiarid: [w(6, 7, 'Main season')],
-    arid: [w(6, 7, 'Main season')],
-  },
-  cowpea: {
-    humid: [w(8, 9, 'Late season'), w(4, 5, 'Early season')],
-    subhumid: [w(7, 8, 'Main season')],
-    semiarid: [w(7, 8, 'Main season')],
-    arid: [w(7, 8, 'Main season')],
-  },
-  yam: {
-    humid: [w(2, 4, 'Main season')],
-    subhumid: [w(3, 4, 'Main season')],
-    semiarid: [w(4, 5, 'Main season')],
-    arid: [w(6, 6, 'Main season')],
-  },
-  tomato: {
-    humid: [w(10, 11, 'Dry season, irrigated', true), w(3, 4, 'Early rains')],
-    subhumid: [w(10, 11, 'Dry season, irrigated', true), w(5, 6, 'Main season')],
-    semiarid: [w(10, 11, 'Dry season, irrigated', true), w(6, 7, 'Main season')],
-    arid: [w(10, 11, 'Dry season, irrigated', true)],
-  },
-  pepper: {
-    humid: [w(4, 5, 'Main season')],
-    subhumid: [w(5, 6, 'Main season')],
-    semiarid: [w(6, 6, 'Main season')],
-    arid: [w(7, 7, 'Main season')],
-  },
-  groundnut: {
-    humid: [w(4, 5, 'Main season'), w(8, 9, 'Late season')],
-    subhumid: [w(5, 6, 'Main season')],
-    semiarid: [w(6, 7, 'Main season')],
-    arid: [w(6, 7, 'Main season')],
-  },
-  millet: {
-    humid: [w(5, 6, 'Main season')],
-    subhumid: [w(6, 6, 'Main season')],
-    semiarid: [w(6, 7, 'Main season')],
-    arid: [w(6, 7, 'Main season')],
-  },
+// When to plant each detailed crop, relative to the farm's own rainy seasons
+// (worked out from its monthly rain in scoring.js, so it works anywhere in
+// Africa: one season or two, either hemisphere, summer or winter rain).
+// Rules follow common practice in FAO crop calendars:
+//   at: 'start'  plant as the rains settle in (offset -1: just before them)
+//   at: 'end'    plant so the crop ripens as the rains end (dry harvest)
+//   span         how many months the window stays open
+//   late         also a second, late planting when the season is long enough
+//   early        also an early planting at the start of a long season
+//   cool         rain-fed only where the season is cool enough (wheat)
+//   irrigated    also a dry-season window with irrigation
+export const PLANTING = {
+  maize: { at: 'start', span: 2, late: true },
+  cassava: { at: 'start', span: 3 },
+  rice: { at: 'start', span: 2 },
+  wheat: { at: 'start', span: 2, cool: true, irrigated: true },
+  sorghum: { at: 'end', span: 2 },
+  cowpea: { at: 'end', span: 2, early: true },
+  yam: { at: 'start', offset: -1, span: 3 },
+  tomato: { at: 'start', span: 2, irrigated: true },
+  pepper: { at: 'start', span: 2 },
+  groundnut: { at: 'start', span: 2, late: true },
+  millet: { at: 'start', span: 2 },
 };
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -1,7 +1,7 @@
 // Rule-based crop suitability scoring (no ML). Pure functions, no DOM, so the
 // same code runs in the browser and in `node --test`.
 
-import { CROPS, CALENDAR } from './crops.js';
+import { CROPS, PLANTING } from './crops.js';
 
 export const WEIGHTS = { ph: 0.22, rain: 0.22, temp: 0.22, n: 0.12, oc: 0.12, p: 0.05, k: 0.05, depth: 0.08, texture: 0.08 };
 
@@ -183,17 +183,114 @@ function evaluateWindow(crop, window, cond) {
 }
 
 /**
- * Planting windows for a crop at a location. Detailed crops use the bundled
- * calendar. Extended (EcoCrop) crops have no calendar, so windows are derived
- * from the farm's own rainfall:
- *   - perennials: plant at the start of the rains; scored on the whole year
- *   - annuals: every month with enough rain to plant into (>= 50 mm), starting
- *     from the rain onset, so ties go to the earliest workable month
+ * Is a month wet enough to carry a rain-fed crop? Crops use more water when
+ * it is hot, so the bar rises with temperature: about 2.2 mm of rain per °C
+ * of mean temperature (55 mm at 25 °C, 35 mm at 16 °C), never under 30 mm.
+ */
+const isWet = (rainMm, tempC, i) => rainMm[i] >= Math.max(30, 2.2 * (tempC ? tempC[i] : 25));
+
+/**
+ * The farm's rainy seasons, from its monthly rain: runs of wet months, read
+ * round the year end, split in two where a clear mid-season dip makes two
+ * seasons (East Africa's long and short rains, the coast's August break).
+ * (Wet month: see isWet.)
+ * @returns [{ start: 1–12, length, rain, label }], biggest season first
+ */
+export function rainySeasons(rainMm, tempC) {
+  const wet = rainMm.map((_, i) => isWet(rainMm, tempC, i));
+  if (!wet.some(Boolean)) return [];
+  // Runs of wet months, scanned from just after a dry month so none is cut at
+  // December. Wet all year: start after the driest month.
+  const first = wet.every(Boolean) ? rainMm.indexOf(Math.min(...rainMm)) : wet.indexOf(false);
+  if (wet.every(Boolean)) wet[first] = false;
+  const runs = [];
+  let run = null;
+  for (let k = 1; k <= 12; k++) {
+    const i = (first + k) % 12;
+    if (wet[i]) (run ||= []).push(i);
+    else if (run) { runs.push(run); run = null; }
+  }
+  if (run) runs.push(run);
+  // Split a run at a dip well below the peaks on both sides (two seasons sharing a wet stretch).
+  const split = [];
+  for (const r of runs) {
+    let cut = -1;
+    for (let j = 2; j < r.length - 2; j++) {
+      const before = Math.max(...r.slice(0, j).map((i) => rainMm[i]));
+      const after = Math.max(...r.slice(j + 1).map((i) => rainMm[i]));
+      if (rainMm[r[j]] < 0.6 * Math.min(before, after) && (cut < 0 || rainMm[r[j]] < rainMm[r[cut]])) cut = j;
+    }
+    if (cut < 0) split.push(r);
+    else split.push(r.slice(0, cut), r.slice(cut + 1));
+  }
+  const seasons = split.filter((r) => r.length >= 2).map((r) => ({
+    start: r[0] + 1, length: r.length, rain: r.reduce((a, i) => a + rainMm[i], 0),
+  }));
+  // The main season is the one with the heaviest rains (wettest three months),
+  // not just the longest: Kisumu's long rains, not its drawn-out second season.
+  const peak = (r) => Math.max(...r.map((_, j) => r.slice(j, j + 3).reduce((t, i) => t + rainMm[i], 0)));
+  const peaks = new Map(split.map((r) => [r[0] + 1, peak(r)]));
+  seasons.sort((a, b) => peaks.get(b.start) - peaks.get(a.start));
+  seasons.forEach((s, i) => { s.label = i === 0 ? 'Main season' : 'Second season'; });
+  return seasons;
+}
+
+/** The longest dry stretch of the year: { start: 1–12, length } (null if every month is wet). */
+function dryStretch(rainMm, tempC) {
+  const wet = (i) => isWet(rainMm, tempC, ((i % 12) + 12) % 12);
+  let best = null;
+  for (let i = 0; i < 12; i++) {
+    if (wet(i) || !wet(i - 1)) continue; // starts right after a wet month
+    let n = 0;
+    while (n < 12 && !wet(i + n)) n++;
+    if (!best || n > best.length) best = { start: i + 1, length: n };
+  }
+  return best;
+}
+
+const month = (m) => ((((m - 1) % 12) + 12) % 12) + 1;
+const win = (start, span, label, extra = {}) => ({ start: month(start), end: month(start + span - 1), label, ...extra });
+
+/**
+ * Planting windows for a crop at a location, all worked out from the farm's
+ * own monthly rain (rainySeasons), so they hold anywhere in Africa.
+ *   - detailed crops: per-crop rules (PLANTING in crops.js) against each season;
+ *     dry-season irrigated windows where the rules allow
+ *   - extended (EcoCrop) crops: perennials plant at the start of the main
+ *     rains; annuals try every workable month (>= 50 mm), starting there
+ *   - in a desert (no rainy season) every crop is irrigated: annuals try each
+ *     month and temperature picks the best; perennials are judged on the year
  */
 export function windowsFor(crop, cond) {
-  if (CALENDAR[crop.id]) return CALENDAR[crop.id][cond.zone] || [];
   const rain = cond.climate.rainMm;
-  const onset = rainOnsetMonth(rain) || 1 + rain.indexOf(Math.max(...rain));
+  const rule = PLANTING[crop.id];
+  const seasons = rainySeasons(rain, cond.climate.tempC);
+  // Desert: nothing grows on rain alone, so every crop is judged with irrigation.
+  if (!seasons.length) {
+    if (crop.perennial) return [{ start: 1, end: 1, label: 'Irrigated', perennial: true, irrigated: true }];
+    return Array.from({ length: 12 }, (_, i) => win(i + 1, 1, 'Irrigated', { irrigated: true }));
+  }
+  if (rule) {
+    const out = [];
+    for (const s of seasons) {
+      const mainStart = rule.at === 'end'
+        ? s.start + Math.max(0, s.length - crop.cycleMonths - 1)
+        : s.start + (rule.offset || 0);
+      if (rule.cool) {
+        const temp = seasonClimate(cond.climate, month(mainStart), crop.cycleMonths).temp;
+        if (temp > crop.temp[2] + 2) continue;
+      }
+      out.push(win(mainStart, rule.span, s.label));
+      const long = s.length >= crop.cycleMonths + 3;
+      if (rule.late && long) out.push(win(s.start + s.length - crop.cycleMonths, rule.span, 'Late season'));
+      if (rule.early && long) out.push(win(s.start, rule.span, 'Early season'));
+    }
+    const dry = rule.irrigated && dryStretch(rain, cond.climate.tempC);
+    if (dry && dry.length >= 2) out.push(win(dry.start, 2, 'Dry season, irrigated', { irrigated: true }));
+    return out;
+  }
+  // Start of the main rains, as for the detailed crops.
+  const onset = seasons[0].start;
   if (crop.perennial) return [{ start: onset, end: onset, label: 'Start of the rains', perennial: true }];
   const out = [];
   for (let k = 0; k < 12; k++) {
@@ -231,10 +328,15 @@ export function scoreCrop(crop, cond) {
   return { crop, rainfed: best(false), irrigated: best(true) };
 }
 
-/** Ranks all crops: rain-fed list (main view) and irrigated list (separate section). */
+/**
+ * Ranks all crops: rain-fed list (main view) and irrigated list (separate
+ * section). In a desert every crop needs irrigation, so the irrigated results
+ * become the main list (desert: true) and the separate section is empty.
+ */
 export function rankCrops(cond, crops = CROPS) {
   const all = crops.map((c) => scoreCrop(c, cond));
   const rainfed = all.map((r) => r.rainfed).filter(Boolean).sort(compareResults);
   const irrigated = all.map((r) => r.irrigated).filter(Boolean).sort(compareResults);
-  return { rainfed, irrigated };
+  if (!rainfed.length && irrigated.length) return { rainfed: irrigated, irrigated: [], desert: true };
+  return { rainfed, irrigated, desert: false };
 }

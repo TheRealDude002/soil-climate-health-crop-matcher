@@ -6,7 +6,7 @@
 //   3. Saved on the server           (CDN cache in front of /api/soil)
 //   4. iSDAsoil live                 (/api/soil logs in and queries)
 //   5. Nearby points                 (/api/soil searches ~300 m around)
-//   6. Built-in Nigeria grid         (data/soilgrid, ~1 km, offline)
+//   6. Built-in soil grids           (Nigeria ~1 km, rest of Africa ~9 km; offline)
 //   7. Regional averages             (rough zone values)
 //   8. Climate only                  (no soil values)
 // Layers 3–5 are handled by the server function; it reports which one answered.
@@ -29,6 +29,7 @@ export const SOURCES = {
   'isda-live': { label: 'iSDAsoil', detail: '30 m modelled estimate', rank: 4 },
   'isda-nearby': { label: 'iSDAsoil (nearby point)', detail: '30 m modelled estimate from within ~300 m', rank: 5 },
   grid: { label: 'Built-in soil map', detail: '~1 km estimate from iSDAsoil, works offline', rank: 6 },
+  'grid-africa': { label: 'Built-in Africa soil map', detail: 'rough ~9 km estimate from iSDAsoil, works offline', rank: 6.5 },
   regional: { label: 'Regional average', detail: 'Rough typical values for this zone — not specific to your field', rank: 7 },
 };
 
@@ -146,6 +147,7 @@ export async function getSoil(lat, lon, zone, manual = null) {
     }
   }
   if (!done()) fill(await gridSoil(lat, lon).catch(() => null), 'grid');
+  if (!done()) fill(await gridSoil(lat, lon, 'data/soilgrid-africa/').catch(() => null), 'grid-africa');
   if (!done()) fill(regionalSoil(lat, lon, zone), 'regional');
 
   const used = [...new Set(Object.values(sources))].sort((a, b) => SOURCES[a].rank - SOURCES[b].rank);

@@ -27,7 +27,7 @@ export function recommend(result, ranked = []) {
   if (result.irrigated) {
     recs.push({
       key: 'irrigation', kind: 'info', title: 'Needs irrigation',
-      text: `This is a dry-season crop here (${result.window.label.toLowerCase()}). Only plant it if you have a reliable water source such as a stream, well or pump for the whole season.`,
+      text: `${result.window.label === 'Irrigated' ? 'There is too little rain here for rain-fed crops.' : `This is a dry-season crop here (${result.window.label.toLowerCase()}).`} Only plant it if you have a reliable water source such as a stream, well or pump for the whole season.`,
     });
   }
 

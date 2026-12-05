@@ -7,8 +7,11 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "dev": "node tools/dev-server.mjs",
-    "build:soilgrid": "node tools/build-soil-grid.mjs",
+    "build:soilgrid": "node tools/build-soil-grid.mjs nigeria && node tools/build-soil-grid.mjs africa",
     "build:ecocrop": "node tools/build-ecocrop.mjs",
+    "build:countries": "node tools/build-countries.mjs",
+    "build:names": "node tools/build-names.mjs",
+    "build:common": "node tools/build-common.mjs",
     "build:photos": "node tools/build-photos.mjs"
   },
   "devDependencies": {

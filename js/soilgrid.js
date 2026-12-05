@@ -1,5 +1,6 @@
-// Reads the bundled offline Nigeria soil grid (fallback layer 6).
-// Tiles are built by tools/build-soil-grid.mjs from iSDAsoil open data.
+// Reads the bundled offline soil grids (fallback layer 6): a fine ~1 km grid
+// for Nigeria (data/soilgrid) and a coarse ~9 km one for all of Africa
+// (data/soilgrid-africa). Built by tools/build-soil-grid.mjs from iSDAsoil.
 
 const PROPS = ['ph', 'n', 'oc', 'p', 'k'];
 const NODATA = 255;
@@ -17,24 +18,25 @@ export function decode(prop, byte) {
   return Math.expm1(byte / 10);
 }
 
-let indexPromise = null;
+const indexes = new Map();
 const tiles = new Map();
 
 async function loadIndex(base) {
-  if (!indexPromise) {
-    indexPromise = fetch(`${base}index.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!indexes.has(base)) {
+    indexes.set(base, fetch(`${base}index.json`).then((r) => (r.ok ? r.json() : null)).catch(() => { indexes.delete(base); return null; }));
   }
-  return indexPromise;
+  return indexes.get(base);
 }
 
 async function loadTile(base, key) {
-  if (!tiles.has(key)) {
-    tiles.set(key, fetch(`${base}${key}.bin`)
+  const id = base + key;
+  if (!tiles.has(id)) {
+    tiles.set(id, fetch(`${base}${key}.bin`)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((b) => (b ? new Uint8Array(b) : null))
-      .catch(() => { tiles.delete(key); return null; }));
+      .catch(() => { tiles.delete(id); return null; }));
   }
-  return tiles.get(key);
+  return tiles.get(id);
 }
 
 /** Reads one property from a tile, searching outward up to `radius` cells if the cell is empty. */
@@ -60,15 +62,16 @@ export function sampleTile(buf, cells, prop, row, col, radius = 3) {
 export async function gridSoil(lat, lon, base = 'data/soilgrid/') {
   const index = await loadIndex(base);
   if (!index) return null;
-  const tLat = Math.floor(lat);
-  const tLon = Math.floor(lon);
+  const size = index.tileDegrees || 1;
+  const tLat = Math.floor(lat / size) * size;
+  const tLon = Math.floor(lon / size) * size;
   const key = `${tLat}_${tLon}`;
   if (!index.tiles.includes(key)) return null;
   const buf = await loadTile(base, key);
   if (!buf) return null;
   const n = index.cells;
-  const row = Math.min(n - 1, Math.floor((tLat + 1 - lat) * n));
-  const col = Math.min(n - 1, Math.floor((lon - tLon) * n));
+  const row = Math.min(n - 1, Math.floor(((tLat + size - lat) / size) * n));
+  const col = Math.min(n - 1, Math.floor(((lon - tLon) / size) * n));
   const out = {};
   for (const p of PROPS) out[p] = decode(p, sampleTile(buf, n, p, row, col));
   return out;
